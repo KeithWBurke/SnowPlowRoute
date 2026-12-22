@@ -177,30 +177,29 @@ fun DailyRouteScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        AppCard {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TruckOutlinedButton("◀", { viewModel.shiftDate(-1) }, modifier = Modifier.weight(0.7f))
-                TruckButton(
-                    text = state.selectedDate,
-                    onClick = { showDatePicker = true },
-                    modifier = Modifier.weight(1.6f),
-                )
-                TruckOutlinedButton("▶", { viewModel.shiftDate(1) }, modifier = Modifier.weight(0.7f))
-            }
-            Spacer(Modifier.height(8.dp))
-            TruckButton(
-                text = "Load Customers",
-                onClick = { showLoadDialog = true },
-                modifier = Modifier.fillMaxWidth(),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CompactIconButton("◀", { viewModel.shiftDate(-1) })
+            CompactActionButton(
+                text = "${DateFormats.displayDate(state.selectedDate)} ▾",
+                onClick = { showDatePicker = true },
+                filled = true,
+                modifier = Modifier.weight(1f),
             )
+            CompactIconButton("▶", { viewModel.shiftDate(1) })
         }
+        CompactActionButton(
+            text = "Load Customers",
+            onClick = { showLoadDialog = true },
+            filled = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
 
         AppCard(borderColor = SuccessGreen) {
             Text(

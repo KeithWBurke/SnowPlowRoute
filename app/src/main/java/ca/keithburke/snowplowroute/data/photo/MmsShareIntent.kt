@@ -10,6 +10,7 @@ data class MmsShareSpec(
     val extraText: String,
     val clipLabel: String,
     val grantReadUriPermission: Boolean,
+    val usePackageTarget: Boolean,
 )
 
 object MmsShareIntent {
@@ -21,6 +22,19 @@ object MmsShareIntent {
     const val EXTRA_SMS_BODY = "sms_body"
     const val FLAG_GRANT_READ_URI_PERMISSION = 0x00000001
     const val CLIP_LABEL = "Proof photo"
+    const val MEDIASTORE_URI_PREFIX = "content://media/"
+
+    fun cleanPhoneNumber(raw: String): String {
+        val trimmed = raw.trim()
+        val digits = trimmed.filter { it.isDigit() }
+        return if (trimmed.startsWith("+")) "+$digits" else digits
+    }
+
+    fun isMediaStoreUri(uri: String): Boolean =
+        uri.startsWith(MEDIASTORE_URI_PREFIX) || uri.startsWith("content://media/external")
+
+    fun isJpegMime(mimeType: String?): Boolean =
+        mimeType.equals(MIME_JPEG, ignoreCase = true) || mimeType.equals("image/jpg", ignoreCase = true)
 
     fun spec(photoUri: String, phoneNumber: String, messageText: String): MmsShareSpec =
         MmsShareSpec(
@@ -28,11 +42,12 @@ object MmsShareIntent {
             mimeType = MIME_JPEG,
             dataUri = null,
             extraStream = photoUri,
-            address = phoneNumber,
+            address = cleanPhoneNumber(phoneNumber),
             smsBody = messageText,
             extraText = messageText,
             clipLabel = CLIP_LABEL,
             grantReadUriPermission = true,
+            usePackageTarget = false,
         )
 
     fun hasConflictingSmsDataUri(spec: MmsShareSpec): Boolean {

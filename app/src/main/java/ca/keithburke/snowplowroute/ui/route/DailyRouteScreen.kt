@@ -236,6 +236,20 @@ fun DailyRouteScreen(
                             viewModel.showMessage(error.message ?: "Could not attach the photo.")
                         }
                     },
+                    onSharePhoto = {
+                        val path = stop.stop.photoPath ?: return@RouteStopCard
+                        try {
+                            MmsPhotoShare.launch(
+                                context = context,
+                                photoStorage = photoStorage,
+                                photoPath = path,
+                                phoneNumber = stop.phone,
+                                messageText = "Proof of service for ${stop.customerName} on ${stop.stop.date}",
+                            )
+                        } catch (error: Exception) {
+                            viewModel.showMessage(error.message ?: "Could not share the photo.")
+                        }
+                    },
                     onRemove = { pendingRemove = stop },
                     onSnowfall = { viewModel.openSnowfall(stop.stop.date) },
                 )
@@ -470,6 +484,7 @@ private fun RouteStopCard(
     onAddPhoto: () -> Unit,
     onViewPhoto: () -> Unit,
     onTextPhoto: () -> Unit,
+    onSharePhoto: () -> Unit,
     onRemove: () -> Unit,
     onSnowfall: () -> Unit,
 ) {
@@ -535,6 +550,8 @@ private fun RouteStopCard(
                 Spacer(Modifier.height(8.dp))
                 TruckButton("Text Photo", onTextPhoto, modifier = Modifier.fillMaxWidth(), containerColor = PrimaryBlue)
             }
+            Spacer(Modifier.height(8.dp))
+            TruckOutlinedButton("Share", onSharePhoto, modifier = Modifier.fillMaxWidth())
         }
         Spacer(Modifier.height(8.dp))
         TruckButton("Remove", onRemove, modifier = Modifier.fillMaxWidth(), containerColor = DangerRed)

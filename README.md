@@ -74,5 +74,6 @@ Or copy the APK to the phone and open it, allowing installs from that source if 
 ## Notes
 
 - Photos are stored as compressed JPEGs in app-private `files/photos` storage. Capture resizes the longest edge to 1024 px and keeps files under 280 KB for Canadian MMS. The database keeps file paths only.
+- Text Photo publishes that JPEG to `Pictures/SnowPlowRoute` in MediaStore and shares the `content://media/...` URI so Messages can attach it. `FileProvider` remains the fallback.
 - Camera capture uses `FileProvider`. The camera hardware feature is optional so the app still installs on devices without a camera.
 - Snowfall lookups need network access the first time a city/date is loaded. Cached station dates can be revisited offline.

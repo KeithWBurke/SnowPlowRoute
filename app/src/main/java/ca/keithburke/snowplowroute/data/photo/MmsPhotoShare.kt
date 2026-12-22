@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.provider.Telephony
 import java.io.File
 
 object MmsPhotoShare {
@@ -20,10 +19,10 @@ object MmsPhotoShare {
         require(file.exists() && file.length() > 0L) { "Photo file is missing." }
         photoStorage.recompressForMms(file)
         require(file.exists() && file.length() > 0L) { "Photo file is missing." }
-        val photoUri = photoStorage.uriForFile(file)
-        context.contentResolver.openInputStream(photoUri)?.use { input ->
-            require(input.read() != -1) { "Photo could not be read." }
-        } ?: throw IllegalStateException("Photo could not be read.")
+
+        val publisher = MediaStorePhotoPublisher(context)
+        val photoUri = publisher.publishOrReuse(file) ?: fallbackFileProviderUri(context, photoStorage, file)
+        requireReadableJpeg(context, photoUri)
 
         val spec = MmsShareIntent.spec(photoUri.toString(), phoneNumber, messageText)
         val intent = Intent(Intent.ACTION_SEND).apply {
@@ -35,19 +34,29 @@ object MmsPhotoShare {
             clipData = ClipData.newUri(context.contentResolver, spec.clipLabel, photoUri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
+        startChooser(context, intent, photoUri)
+    }
 
-        val defaultSmsPackage = Telephony.Sms.getDefaultSmsPackage(context)
-        if (!defaultSmsPackage.isNullOrBlank() && canHandle(context, intent, defaultSmsPackage)) {
-            intent.setPackage(defaultSmsPackage)
-            context.grantUriPermission(
-                defaultSmsPackage,
-                photoUri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION,
-            )
-            context.startActivity(intent)
-            return
+    private fun fallbackFileProviderUri(context: Context, photoStorage: PhotoStorage, file: File): Uri {
+        val uri = photoStorage.uriForFile(file)
+        val mime = context.contentResolver.getType(uri)
+        require(mime == null || MmsShareIntent.isJpegMime(mime)) {
+            "Photo MIME type is ${mime ?: "unknown"}, not image/jpeg."
         }
+        return uri
+    }
 
+    private fun requireReadableJpeg(context: Context, uri: Uri) {
+        val mime = context.contentResolver.getType(uri)
+        require(mime == null || MmsShareIntent.isJpegMime(mime)) {
+            "Photo MIME type is ${mime ?: "unknown"}, not image/jpeg."
+        }
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            require(input.read() != -1) { "Photo could not be read." }
+        } ?: throw IllegalStateException("Photo could not be read.")
+    }
+
+    private fun startChooser(context: Context, intent: Intent, photoUri: Uri) {
         val targets = context.packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
         targets.forEach { resolve ->
             context.grantUriPermission(
@@ -61,10 +70,5 @@ object MmsPhotoShare {
             clipData = intent.clipData
         }
         context.startActivity(chooser)
-    }
-
-    private fun canHandle(context: Context, intent: Intent, packageName: String): Boolean {
-        val probe = Intent(intent).setPackage(packageName)
-        return context.packageManager.queryIntentActivities(probe, PackageManager.MATCH_DEFAULT_ONLY).isNotEmpty()
     }
 }

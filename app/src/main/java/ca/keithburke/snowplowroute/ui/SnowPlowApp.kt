@@ -17,6 +17,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -35,6 +36,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ca.keithburke.snowplowroute.SnowPlowRouteApp
 import ca.keithburke.snowplowroute.domain.AppTab
+import ca.keithburke.snowplowroute.ui.cloud.CloudSyncDialog
+import ca.keithburke.snowplowroute.ui.cloud.cloudChipLabel
 import ca.keithburke.snowplowroute.ui.components.ConfirmDialog
 import ca.keithburke.snowplowroute.ui.components.TruckButton
 import ca.keithburke.snowplowroute.ui.components.TruckOutlinedButton
@@ -60,6 +63,7 @@ fun SnowPlowApp(app: SnowPlowRouteApp) {
     val scope = rememberCoroutineScope()
     var confirmClearChecks by remember { mutableStateOf(false) }
     var confirmImport by remember { mutableStateOf<String?>(null) }
+    var showCloudSync by remember { mutableStateOf(false) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
@@ -112,6 +116,16 @@ fun SnowPlowApp(app: SnowPlowRouteApp) {
                             fontWeight = FontWeight.Bold,
                             fontSize = 22.sp,
                         )
+                    },
+                    actions = {
+                        TextButton(onClick = { showCloudSync = true }) {
+                            Text(
+                                text = cloudChipLabel(state.cloudSync),
+                                color = TextPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp,
+                            )
+                        }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = SlateBg,
@@ -196,6 +210,17 @@ fun SnowPlowApp(app: SnowPlowRouteApp) {
                 viewModel.clearDayChecks()
             },
             onDismiss = { confirmClearChecks = false },
+        )
+    }
+
+    if (showCloudSync) {
+        CloudSyncDialog(
+            state = state.cloudSync,
+            onDismiss = { showCloudSync = false },
+            onSignIn = viewModel::signInCloud,
+            onSignUp = viewModel::signUpCloud,
+            onSyncNow = viewModel::syncCloudNow,
+            onSignOut = viewModel::signOutCloud,
         )
     }
 

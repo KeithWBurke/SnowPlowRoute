@@ -4,9 +4,9 @@
         name="photos"
         path="photos/" />
     <cache-path
+        name="cache"
+        path="." />
+    <cache-path
         name="camera_cache"
         path="camera/" />
-    <cache-path
-        name="share_cache"
-        path="share/" />
 </paths>

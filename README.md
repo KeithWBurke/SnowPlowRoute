@@ -39,6 +39,11 @@ Daily snow comes from GeoMet `TOTAL_SNOW` (cm). Hourly snowfall is estimated fro
 - **Export Backup** writes JSON compatible with the HTML app’s `snowPlowData_v2` structure
 - **Import Backup** reads `snow-plow-backup-*.json` files from the HTML app, including base64 photos
 
+### Cloud Sync
+- The app stays fully usable offline with Room when signed out
+- Header **Cloud Sync** chip opens sign-in / create account, Sync Now, and Sign Out
+- Signed-in devices sync customers, daily routes, day reports, and city/unit preferences through Supabase with row-level security
+
 ## Open in Android Studio
 
 1. Install [Android Studio](https://developer.android.com/studio) with Android SDK 35.
@@ -72,6 +77,6 @@ Or copy the APK to the phone and open it, allowing installs from that source if 
 
 ## Notes
 
-- Photos are stored as compressed JPEGs in app-private storage. The database keeps file paths only.
+- Photos are stored as compressed JPEGs in app-private `files/photos` storage. Capture resizes the longest edge to 1280 px and keeps files under 500 KB for MMS. The database keeps file paths only.
 - Camera capture uses `FileProvider`. The camera hardware feature is optional so the app still installs on devices without a camera.
 - Snowfall lookups need network access the first time a city/date is loaded. Cached station dates can be revisited offline.

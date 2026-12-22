@@ -1,3 +1,5 @@
+import groovy.json.JsonSlurper
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -5,6 +7,24 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
     id("com.google.devtools.ksp")
 }
+
+fun supabaseClientConfig(): Pair<String, String> {
+    val candidates = listOf(
+        file("/cursor/stores/bot/supabase-snowplow.json"),
+        rootProject.file("supabase-snowplow.json"),
+    )
+    val configFile = candidates.firstOrNull { it.exists() }
+    if (configFile != null) {
+        val parsed = JsonSlurper().parse(configFile) as Map<*, *>
+        val url = parsed["supabase_url"]?.toString().orEmpty()
+        val key = parsed["supabase_anon_key"]?.toString().orEmpty()
+        if (url.isNotBlank() && key.isNotBlank()) return url to key
+    }
+    return "https://ekcxvfrcibzpqlhrcucp.supabase.co" to
+        "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVrY3h2ZnJjaWJ6cHFsaHJjdWNwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc2NDAyOTEsImV4cCI6MjExMzIxNjI5MX0.F2ScRa0mvTj_8oOz-jW0zL_8oHJ_Ryny7XyjAAcihog"
+}
+
+val supabaseConfig = supabaseClientConfig()
 
 android {
     namespace = "ca.keithburke.snowplowroute"
@@ -17,6 +37,8 @@ android {
         versionCode = 1
         versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "SUPABASE_URL", "\"${supabaseConfig.first}\"")
+        buildConfigField("String", "SUPABASE_ANON_KEY", "\"${supabaseConfig.second}\"")
     }
 
     buildTypes {
@@ -40,6 +62,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {
@@ -86,4 +109,5 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
+    testImplementation("org.json:json:20240303")
 }

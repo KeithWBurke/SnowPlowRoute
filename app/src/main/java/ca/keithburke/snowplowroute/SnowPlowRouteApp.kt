@@ -2,6 +2,10 @@ package ca.keithburke.snowplowroute
 
 import android.app.Application
 import ca.keithburke.snowplowroute.data.SnowPlowRepository
+import ca.keithburke.snowplowroute.data.cloud.SupabaseAuthClient
+import ca.keithburke.snowplowroute.data.cloud.SupabaseHttp
+import ca.keithburke.snowplowroute.data.cloud.SupabaseSessionStore
+import ca.keithburke.snowplowroute.data.cloud.SupabaseSyncRepository
 import ca.keithburke.snowplowroute.data.db.AppDatabase
 import ca.keithburke.snowplowroute.data.photo.PhotoStorage
 import ca.keithburke.snowplowroute.data.weather.AndroidLocationResolver
@@ -19,6 +23,10 @@ class SnowPlowRouteApp : Application() {
         private set
     lateinit var snowfallRepository: GeoMetSnowfallRepository
         private set
+    lateinit var sessionStore: SupabaseSessionStore
+        private set
+    lateinit var syncRepository: SupabaseSyncRepository
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -29,6 +37,15 @@ class SnowPlowRouteApp : Application() {
         snowfallRepository = GeoMetSnowfallRepository(
             database = database,
             locationResolver = AndroidLocationResolver(this),
+        )
+        sessionStore = SupabaseSessionStore(this)
+        val http = SupabaseHttp()
+        syncRepository = SupabaseSyncRepository(
+            database = database,
+            weatherSettings = weatherSettings,
+            auth = SupabaseAuthClient(http, sessionStore),
+            sessionStore = sessionStore,
+            http = http,
         )
     }
 }

@@ -7,6 +7,9 @@ import androidx.lifecycle.viewModelScope
 import ca.keithburke.snowplowroute.SnowPlowRouteApp
 import ca.keithburke.snowplowroute.data.SnowPlowRepository
 import ca.keithburke.snowplowroute.data.backup.BackupCodec
+import ca.keithburke.snowplowroute.data.cloud.CloudSyncState
+import ca.keithburke.snowplowroute.data.cloud.SupabaseSessionStore
+import ca.keithburke.snowplowroute.data.cloud.SupabaseSyncRepository
 import ca.keithburke.snowplowroute.data.photo.PhotoStorage
 import ca.keithburke.snowplowroute.data.weather.GeoMetSnowfallRepository
 import ca.keithburke.snowplowroute.data.weather.WeatherSettingsStore
@@ -51,6 +54,7 @@ data class SnowPlowUiState(
     val serviceArea: String = ServiceArea.DEFAULT_LABEL,
     val serviceAreaDraft: String = ServiceArea.DEFAULT_LABEL,
     val snowfallBadge: String = "Snowfall",
+    val cloudSync: CloudSyncState = CloudSyncState(),
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -59,6 +63,8 @@ class SnowPlowViewModel(
     private val photoStorage: PhotoStorage,
     private val snowfallRepository: GeoMetSnowfallRepository,
     private val weatherSettings: WeatherSettingsStore,
+    private val syncRepository: SupabaseSyncRepository,
+    private val sessionStore: SupabaseSessionStore,
 ) : ViewModel() {
 
     private val tab = MutableStateFlow(AppTab.Customers)
@@ -95,7 +101,8 @@ class SnowPlowViewModel(
             Quint(loading, err, unit, area, draft)
         },
         snowfallBadge,
-    ) { first, second, third, badge ->
+        syncRepository.syncState,
+    ) { first, second, third, badge, cloud ->
         SnowPlowUiState(
             tab = first.a,
             customers = first.b,
@@ -114,6 +121,7 @@ class SnowPlowViewModel(
             serviceArea = third.d,
             serviceAreaDraft = third.e,
             snowfallBadge = badge,
+            cloudSync = cloud,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SnowPlowUiState())
 
@@ -121,6 +129,10 @@ class SnowPlowViewModel(
         viewModelScope.launch {
             combine(selectedDate, snowUnit, serviceArea) { date, unit, area -> Triple(date, unit, area) }
                 .collect { (date, unit, _) -> refreshBadge(date, unit) }
+        }
+        viewModelScope.launch {
+            syncRepository.syncIfSignedIn()
+            refreshPrefsFromStore()
         }
     }
 
@@ -173,14 +185,17 @@ class SnowPlowViewModel(
                 snackbar.value = "Customer updated."
             }
             cancelEdit()
+            requestCloudSync()
         }
     }
 
     fun deleteCustomer(id: String) {
         viewModelScope.launch {
             repository.deleteCustomer(id)
+            sessionStore.markCustomerDeleted(id)
             if (editingId.value == id) cancelEdit()
             snackbar.value = "Customer deleted."
+            requestCloudSync()
         }
     }
 
@@ -196,41 +211,54 @@ class SnowPlowViewModel(
         viewModelScope.launch {
             repository.loadCustomersOntoRoute(selectedDate.value, ids)
             snackbar.value = if (ids.isEmpty()) "No customers selected." else "Route updated."
+            requestCloudSync()
         }
     }
 
     fun toggleCompleted(stop: RouteStopUi) {
         viewModelScope.launch {
             repository.updateStop(stop.stop.copy(completed = !stop.stop.completed))
+            requestCloudSync()
         }
     }
 
     fun setPlowCount(stop: RouteStopUi, count: Int) {
-        viewModelScope.launch { repository.updateStop(stop.stop.copy(plowCount = count)) }
+        viewModelScope.launch {
+            repository.updateStop(stop.stop.copy(plowCount = count))
+            requestCloudSync()
+        }
     }
 
     fun setSaltCount(stop: RouteStopUi, count: Int) {
-        viewModelScope.launch { repository.updateStop(stop.stop.copy(saltCount = count)) }
+        viewModelScope.launch {
+            repository.updateStop(stop.stop.copy(saltCount = count))
+            requestCloudSync()
+        }
     }
 
     fun moveStop(stop: RouteStopUi, direction: Int) {
-        viewModelScope.launch { repository.moveStop(stop.stop.date, stop.stop.customerId, direction) }
+        viewModelScope.launch {
+            repository.moveStop(stop.stop.date, stop.stop.customerId, direction)
+            requestCloudSync()
+        }
     }
 
     fun removeStop(stop: RouteStopUi) {
         viewModelScope.launch {
             repository.removeStop(stop.stop.date, stop.stop.customerId)
+            sessionStore.markRouteDeleted(stop.stop.date, stop.stop.customerId)
             snackbar.value = "Removed from today's route."
+            requestCloudSync()
         }
     }
 
-    fun savePhotoFromUri(customerId: String, uri: Uri) {
+    fun savePhotoFromUri(customerId: String, uri: Uri, routeDate: String = selectedDate.value) {
         viewModelScope.launch {
             try {
                 val path = withContext(Dispatchers.IO) {
-                    photoStorage.saveCompressedJpeg(uri, selectedDate.value, customerId)
+                    photoStorage.saveCompressedJpeg(uri, routeDate, customerId)
                 }
-                repository.attachPhoto(selectedDate.value, customerId, path)
+                repository.attachPhoto(routeDate, customerId, path)
                 snackbar.value = "Photo saved."
             } catch (error: Exception) {
                 snackbar.value = error.message ?: "Could not save photo."
@@ -238,13 +266,13 @@ class SnowPlowViewModel(
         }
     }
 
-    fun savePhotoFromFile(customerId: String, file: File) {
+    fun savePhotoFromFile(customerId: String, file: File, routeDate: String = selectedDate.value) {
         viewModelScope.launch {
             try {
                 val path = withContext(Dispatchers.IO) {
-                    photoStorage.saveCompressedJpeg(file, selectedDate.value, customerId)
+                    photoStorage.saveCompressedJpeg(file, routeDate, customerId)
                 }
-                repository.attachPhoto(selectedDate.value, customerId, path)
+                repository.attachPhoto(routeDate, customerId, path)
                 snackbar.value = "Photo saved."
             } catch (error: Exception) {
                 snackbar.value = error.message ?: "Could not save photo."
@@ -258,6 +286,7 @@ class SnowPlowViewModel(
         viewModelScope.launch {
             val report = repository.completeDay(selectedDate.value)
             onSaved(report)
+            requestCloudSync()
         }
     }
 
@@ -272,6 +301,7 @@ class SnowPlowViewModel(
         viewModelScope.launch {
             repository.clearDayChecks(selectedDate.value)
             snackbar.value = "Day checks cleared."
+            requestCloudSync()
         }
     }
 
@@ -285,6 +315,7 @@ class SnowPlowViewModel(
                 val snapshot = withContext(Dispatchers.Default) { BackupCodec.decode(raw) }
                 withContext(Dispatchers.IO) { repository.importBackup(snapshot) }
                 snackbar.value = "Backup imported."
+                requestCloudSync()
             } catch (error: Exception) {
                 snackbar.value = error.message ?: "Could not import backup."
             }
@@ -315,6 +346,7 @@ class SnowPlowViewModel(
         weatherSettings.saveUnit(unit)
         viewModelScope.launch {
             refreshBadge(selectedDate.value, unit)
+            requestCloudSync()
         }
     }
 
@@ -332,6 +364,7 @@ class SnowPlowViewModel(
         snowfallComparison.value = null
         snowfallError.value = null
         loadSnowfall(forceRefresh = true)
+        requestCloudSync()
     }
 
     fun saveServiceArea() {
@@ -358,6 +391,62 @@ class SnowPlowViewModel(
         }
     }
 
+    fun signInCloud(email: String, password: String) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { syncRepository.signIn(email, password) }
+                refreshPrefsFromStore()
+                snackbar.value = "Signed in and synced."
+            } catch (error: Exception) {
+                snackbar.value = error.message ?: "Could not sign in."
+            }
+        }
+    }
+
+    fun signUpCloud(email: String, password: String) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { syncRepository.signUp(email, password) }
+                refreshPrefsFromStore()
+                snackbar.value = "Account ready and synced."
+            } catch (error: Exception) {
+                snackbar.value = error.message ?: "Could not create account."
+            }
+        }
+    }
+
+    fun syncCloudNow() {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { syncRepository.syncNow() }
+                refreshPrefsFromStore()
+                snackbar.value = "Cloud sync complete."
+            } catch (error: Exception) {
+                snackbar.value = error.message ?: "Cloud sync failed."
+            }
+        }
+    }
+
+    fun signOutCloud() {
+        syncRepository.signOut()
+        snackbar.value = "Signed out. Local data stays on this device."
+    }
+
+    private fun requestCloudSync() {
+        viewModelScope.launch(Dispatchers.IO) {
+            syncRepository.syncIfSignedIn()
+            withContext(Dispatchers.Main) { refreshPrefsFromStore() }
+        }
+    }
+
+    private fun refreshPrefsFromStore() {
+        snowUnit.value = weatherSettings.unit()
+        serviceArea.value = weatherSettings.serviceArea()
+        if (serviceAreaDraft.value.isBlank() || serviceAreaDraft.value == ServiceArea.DEFAULT_LABEL) {
+            serviceAreaDraft.value = weatherSettings.serviceArea()
+        }
+    }
+
     private suspend fun refreshBadge(date: String, unit: SnowUnit) {
         val cached = withContext(Dispatchers.IO) {
             snowfallRepository.peekCachedDaily(serviceArea.value, date)
@@ -379,6 +468,8 @@ class SnowPlowViewModel(
                         photoStorage = app.photoStorage,
                         snowfallRepository = app.snowfallRepository,
                         weatherSettings = app.weatherSettings,
+                        syncRepository = app.syncRepository,
+                        sessionStore = app.sessionStore,
                     ) as T
                 }
             }

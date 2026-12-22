@@ -1,5 +1,6 @@
 package ca.keithburke.snowplowroute.ui.route
 
+import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -36,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,28 +86,36 @@ fun DailyRouteScreen(
     var showDatePicker by remember { mutableStateOf(false) }
     var showLoadDialog by remember { mutableStateOf(false) }
     var pendingRemove by remember { mutableStateOf<RouteStopUi?>(null) }
-    var photoChooserFor by remember { mutableStateOf<String?>(null) }
-    var cameraFile by remember { mutableStateOf<File?>(null) }
-    var cameraCustomerId by remember { mutableStateOf<String?>(null) }
+    var photoChooserFor by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingCustomerId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingRouteDate by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingPhotoFilePath by rememberSaveable { mutableStateOf<String?>(null) }
     var viewerPath by remember { mutableStateOf<String?>(null) }
     var askDeletePhotos by remember { mutableStateOf(false) }
     var showReport by remember { mutableStateOf(false) }
     var confirmDeletePhotos by remember { mutableStateOf(false) }
 
     val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        val customerId = photoChooserFor ?: cameraCustomerId
+        val customerId = pendingCustomerId ?: photoChooserFor
+        val routeDate = pendingRouteDate ?: state.selectedDate
         photoChooserFor = null
+        pendingCustomerId = null
+        pendingRouteDate = null
+        pendingPhotoFilePath = null
         if (uri != null && customerId != null) {
-            viewModel.savePhotoFromUri(customerId, uri)
+            viewModel.savePhotoFromUri(customerId, uri, routeDate)
         }
     }
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
-        val file = cameraFile
-        val customerId = cameraCustomerId
-        cameraFile = null
-        cameraCustomerId = null
+        val path = pendingPhotoFilePath
+        val customerId = pendingCustomerId
+        val routeDate = pendingRouteDate ?: state.selectedDate
+        val file = path?.let { File(it) }
+        pendingCustomerId = null
+        pendingRouteDate = null
+        pendingPhotoFilePath = null
         if (success && file != null && customerId != null) {
-            viewModel.savePhotoFromFile(customerId, file)
+            viewModel.savePhotoFromFile(customerId, file, routeDate)
         } else {
             file?.delete()
         }
@@ -190,10 +200,14 @@ fun DailyRouteScreen(
                             putExtra("address", stop.phone)
                             putExtra(Intent.EXTRA_PHONE_NUMBER, stop.phone)
                             putExtra("sms_body", "Proof of service for ${stop.customerName} on ${stop.stop.date}")
+                            clipData = ClipData.newRawUri("photo", uri)
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
                         try {
-                            context.startActivity(Intent.createChooser(intent, "Text photo"))
+                            val chooser = Intent.createChooser(intent, "Text photo").apply {
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(chooser)
                         } catch (_: Exception) {
                             viewModel.showMessage("No messaging app is available.")
                         }
@@ -268,8 +282,9 @@ fun DailyRouteScreen(
             confirmButton = {
                 TextButton(onClick = {
                     val file = photoStorage.createCameraCaptureFile()
-                    cameraFile = file
-                    cameraCustomerId = customerId
+                    pendingCustomerId = customerId
+                    pendingRouteDate = state.selectedDate
+                    pendingPhotoFilePath = file.absolutePath
                     photoChooserFor = null
                     cameraLauncher.launch(photoStorage.uriForFile(file))
                 }) { Text("Camera") }
@@ -277,7 +292,10 @@ fun DailyRouteScreen(
             dismissButton = {
                 Row {
                     TextButton(onClick = {
-                        cameraCustomerId = customerId
+                        pendingCustomerId = customerId
+                        pendingRouteDate = state.selectedDate
+                        pendingPhotoFilePath = null
+                        photoChooserFor = null
                         galleryLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     }) { Text("Gallery") }
                     TextButton(onClick = { photoChooserFor = null }) { Text("Cancel") }

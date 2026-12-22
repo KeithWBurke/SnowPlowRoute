@@ -7,6 +7,7 @@ import android.graphics.Matrix
 import android.net.Uri
 import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
@@ -31,19 +32,21 @@ class PhotoStorage(private val context: Context) {
     }
 
     fun saveCompressedJpeg(source: Uri, date: String, customerId: String): String {
-        context.contentResolver.openInputStream(source).use { input ->
-            requireNotNull(input) { "Unable to read photo." }
-            val bytes = input.readBytes()
-            return saveCompressedJpeg(bytes, date, customerId, source)
-        }
+        val bounds = decodeBounds { context.contentResolver.openInputStream(source) }
+        val sampled = decodeSampled(bounds) { context.contentResolver.openInputStream(source) }
+        val orientation = readOrientation { context.contentResolver.openInputStream(source) }
+        return writeCompressed(sampled, orientation, date, customerId)
     }
 
     fun saveCompressedJpeg(sourceFile: File, date: String, customerId: String): String {
-        val bytes = sourceFile.readBytes()
-        return saveCompressedJpeg(bytes, date, customerId, Uri.fromFile(sourceFile))
+        val bounds = decodeBounds { sourceFile.inputStream() }
+        val sampled = decodeSampled(bounds) { sourceFile.inputStream() }
+        val orientation = readOrientation { sourceFile.inputStream() }
+        return writeCompressed(sampled, orientation, date, customerId)
     }
 
     fun saveJpegBytes(bytes: ByteArray, date: String, customerId: String): String {
+        photosDir.mkdirs()
         val dest = File(photosDir, "${date}_${customerId}_${System.currentTimeMillis()}.jpg")
         dest.writeBytes(bytes)
         return dest.absolutePath
@@ -61,43 +64,70 @@ class PhotoStorage(private val context: Context) {
         return file.readBytes()
     }
 
-    private fun saveCompressedJpeg(
-        bytes: ByteArray,
+    private fun writeCompressed(
+        decoded: Bitmap,
+        orientation: Int,
         date: String,
         customerId: String,
-        sourceUri: Uri,
     ): String {
-        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-            ?: throw IllegalArgumentException("Photo could not be decoded.")
-        val rotated = rotateIfNeeded(decoded, bytes, sourceUri)
-        val scaled = scaleDown(rotated, MAX_DIMENSION)
-        val dest = File(photosDir, "${date}_${customerId}_${System.currentTimeMillis()}.jpg")
-        FileOutputStream(dest).use { out ->
-            scaled.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+        val rotated = rotateIfNeeded(decoded, orientation)
+        val (targetWidth, targetHeight) = PhotoSizing.scaledSize(rotated.width, rotated.height)
+        val scaled = if (targetWidth == rotated.width && targetHeight == rotated.height) {
+            rotated
+        } else {
+            Bitmap.createScaledBitmap(rotated, targetWidth, targetHeight, true)
         }
+        photosDir.mkdirs()
+        val dest = File(photosDir, "${date}_${customerId}_${System.currentTimeMillis()}.jpg")
+        var quality = PhotoSizing.START_JPEG_QUALITY
+        var bytes: ByteArray
+        do {
+            val buffer = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, quality, buffer)
+            bytes = buffer.toByteArray()
+            val next = PhotoSizing.nextJpegQuality(quality)
+            if (!PhotoSizing.shouldReduceQuality(bytes.size, quality) || next == null) break
+            quality = next
+        } while (true)
+        FileOutputStream(dest).use { it.write(bytes) }
         if (scaled !== rotated) scaled.recycle()
         if (rotated !== decoded) rotated.recycle()
         decoded.recycle()
         return dest.absolutePath
     }
 
-    private fun rotateIfNeeded(bitmap: Bitmap, bytes: ByteArray, sourceUri: Uri): Bitmap {
-        val orientation = runCatching {
-            if (sourceUri.scheme == "file") {
-                ExifInterface(sourceUri.path ?: return bitmap).getAttributeInt(
+    private fun decodeBounds(open: () -> java.io.InputStream?): BitmapFactory.Options {
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        open().use { input ->
+            requireNotNull(input) { "Unable to read photo." }
+            BitmapFactory.decodeStream(input, null, options)
+        }
+        require(options.outWidth > 0 && options.outHeight > 0) { "Photo could not be decoded." }
+        return options
+    }
+
+    private fun decodeSampled(bounds: BitmapFactory.Options, open: () -> java.io.InputStream?): Bitmap {
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = PhotoSizing.inSampleSize(bounds.outWidth, bounds.outHeight)
+        }
+        return open().use { input ->
+            requireNotNull(input) { "Unable to read photo." }
+            BitmapFactory.decodeStream(input, null, options)
+        } ?: throw IllegalArgumentException("Photo could not be decoded.")
+    }
+
+    private fun readOrientation(open: () -> java.io.InputStream?): Int =
+        runCatching {
+            open().use { input ->
+                requireNotNull(input)
+                ExifInterface(input).getAttributeInt(
                     ExifInterface.TAG_ORIENTATION,
                     ExifInterface.ORIENTATION_NORMAL,
                 )
-            } else {
-                bytes.inputStream().use { stream ->
-                    ExifInterface(stream).getAttributeInt(
-                        ExifInterface.TAG_ORIENTATION,
-                        ExifInterface.ORIENTATION_NORMAL,
-                    )
-                }
             }
         }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
 
+    private fun rotateIfNeeded(bitmap: Bitmap, orientation: Int): Bitmap {
         val degrees = when (orientation) {
             ExifInterface.ORIENTATION_ROTATE_90 -> 90f
             ExifInterface.ORIENTATION_ROTATE_180 -> 180f
@@ -107,19 +137,5 @@ class PhotoStorage(private val context: Context) {
         if (degrees == 0f) return bitmap
         val matrix = Matrix().apply { postRotate(degrees) }
         return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
-    }
-
-    private fun scaleDown(bitmap: Bitmap, maxDimension: Int): Bitmap {
-        val largest = maxOf(bitmap.width, bitmap.height)
-        if (largest <= maxDimension) return bitmap
-        val scale = maxDimension.toFloat() / largest.toFloat()
-        val width = (bitmap.width * scale).toInt().coerceAtLeast(1)
-        val height = (bitmap.height * scale).toInt().coerceAtLeast(1)
-        return Bitmap.createScaledBitmap(bitmap, width, height, true)
-    }
-
-    companion object {
-        private const val MAX_DIMENSION = 1600
-        private const val JPEG_QUALITY = 82
     }
 }

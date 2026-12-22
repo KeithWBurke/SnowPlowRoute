@@ -1,8 +1,11 @@
 package ca.keithburke.snowplowroute.ui.route
 
+import android.Manifest
 import android.content.ClipData
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -114,10 +117,42 @@ fun DailyRouteScreen(
         pendingCustomerId = null
         pendingRouteDate = null
         pendingPhotoFilePath = null
-        if (success && file != null && customerId != null) {
+        if (success && file != null && file.exists() && file.length() > 0L && customerId != null) {
             viewModel.savePhotoFromFile(customerId, file, routeDate)
         } else {
             file?.delete()
+            if (success) {
+                viewModel.showMessage("The camera did not save a photo. Try again.")
+            }
+        }
+    }
+    fun launchCameraCapture() {
+        val path = pendingPhotoFilePath
+        if (path.isNullOrBlank()) {
+            viewModel.showMessage("Could not prepare a camera file.")
+            return
+        }
+        try {
+            cameraLauncher.launch(photoStorage.uriForFile(File(path)))
+        } catch (error: Exception) {
+            pendingCustomerId = null
+            pendingRouteDate = null
+            pendingPhotoFilePath = null
+            File(path).delete()
+            viewModel.showMessage(error.message ?: "Could not open the camera app.")
+        }
+    }
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            launchCameraCapture()
+        } else {
+            pendingPhotoFilePath?.let { File(it).delete() }
+            pendingCustomerId = null
+            pendingRouteDate = null
+            pendingPhotoFilePath = null
+            viewModel.showMessage("Camera permission is required to take a proof photo.")
         }
     }
     val saveReportLauncher = rememberLauncherForActivityResult(
@@ -281,12 +316,24 @@ fun DailyRouteScreen(
             text = { Text("Take a proof-of-service photo or pick one from the gallery.") },
             confirmButton = {
                 TextButton(onClick = {
-                    val file = photoStorage.createCameraCaptureFile()
-                    pendingCustomerId = customerId
-                    pendingRouteDate = state.selectedDate
-                    pendingPhotoFilePath = file.absolutePath
-                    photoChooserFor = null
-                    cameraLauncher.launch(photoStorage.uriForFile(file))
+                    try {
+                        val file = photoStorage.createCameraCaptureFile()
+                        pendingCustomerId = customerId
+                        pendingRouteDate = state.selectedDate
+                        pendingPhotoFilePath = file.absolutePath
+                        photoChooserFor = null
+                        val granted = ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.CAMERA,
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (granted) {
+                            launchCameraCapture()
+                        } else {
+                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                        }
+                    } catch (error: Exception) {
+                        viewModel.showMessage(error.message ?: "Could not open the camera app.")
+                    }
                 }) { Text("Camera") }
             },
             dismissButton = {

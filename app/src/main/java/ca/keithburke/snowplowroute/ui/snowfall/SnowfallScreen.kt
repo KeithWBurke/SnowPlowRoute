@@ -45,8 +45,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ca.keithburke.snowplowroute.domain.CityForecast
 import ca.keithburke.snowplowroute.domain.DateFormats
+import ca.keithburke.snowplowroute.domain.ForecastSlot
 import ca.keithburke.snowplowroute.domain.HourlySnowPoint
+import ca.keithburke.snowplowroute.domain.RollingForecast
 import ca.keithburke.snowplowroute.domain.ServiceArea
 import ca.keithburke.snowplowroute.domain.SnowUnit
 import ca.keithburke.snowplowroute.domain.SnowfallComparison
@@ -76,6 +79,9 @@ fun SnowfallScreen(state: SnowPlowUiState, viewModel: SnowPlowViewModel) {
     LaunchedEffect(state.serviceArea, state.snowfallDate) {
         if (state.snowfallComparison == null && !state.snowfallLoading && state.snowfallError == null) {
             viewModel.loadSnowfall()
+        }
+        if (state.cityForecast == null && !state.forecastLoading && state.forecastError == null) {
+            viewModel.loadForecast()
         }
     }
 
@@ -108,6 +114,14 @@ fun SnowfallScreen(state: SnowPlowUiState, viewModel: SnowPlowViewModel) {
                 UnitChip("in", state.snowUnit == SnowUnit.INCH) { viewModel.setSnowUnit(SnowUnit.INCH) }
             }
         }
+
+        ForecastSection(
+            forecast = state.cityForecast,
+            loading = state.forecastLoading,
+            error = state.forecastError,
+            unit = state.snowUnit,
+            onRetry = { viewModel.loadForecast(forceRefresh = true) },
+        )
 
         AppCard {
             Row(
@@ -156,6 +170,11 @@ fun SnowfallScreen(state: SnowPlowUiState, viewModel: SnowPlowViewModel) {
 
         Text(
             text = SnowfallMath.ECCC_ATTRIBUTION,
+            color = TextMuted,
+            fontSize = 12.sp,
+        )
+        Text(
+            text = "Forecast: Open-Meteo (Environment Canada GEM for Canada)",
             color = TextMuted,
             fontSize = 12.sp,
             modifier = Modifier.padding(bottom = 24.dp),
@@ -221,6 +240,92 @@ private fun CityPicker(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ForecastSection(
+    forecast: CityForecast?,
+    loading: Boolean,
+    error: String?,
+    unit: SnowUnit,
+    onRetry: () -> Unit,
+) {
+    when {
+        loading && forecast == null -> {
+            AppCard {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CircularProgressIndicator(color = PrimaryBlue, modifier = Modifier.size(28.dp))
+                    Text("Loading current temperature and forecast…", color = TextPrimary)
+                }
+            }
+        }
+        error != null && forecast == null -> {
+            AppCard(borderColor = WarningAmber) {
+                Text(error, color = WarningAmber, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(8.dp))
+                TruckButton("Retry forecast", onRetry, modifier = Modifier.fillMaxWidth())
+            }
+        }
+        forecast != null -> {
+            AppCard(borderColor = PrimaryBlue) {
+                Text("Current Temperature", color = TextMuted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = "${forecast.current.icon}  ${RollingForecast.formatTemperature(forecast.current.temperatureC, unit)}",
+                    color = TextPrimary,
+                    fontSize = 32.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(forecast.current.condition, color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                forecast.current.feelsLikeC?.let {
+                    Text(
+                        "Feels like ${RollingForecast.formatTemperature(it, unit)}",
+                        color = TextMuted,
+                        fontSize = 13.sp,
+                    )
+                }
+            }
+            AppCard {
+                Text("Upcoming forecast", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                Spacer(Modifier.height(8.dp))
+                forecast.slots.forEach { slot ->
+                    ForecastSlotRow(slot, unit)
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ForecastSlotRow(slot: ForecastSlot, unit: SnowUnit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(SlateCard, RoundedCornerShape(12.dp))
+            .border(1.dp, CardBorder, RoundedCornerShape(12.dp))
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(slot.icon, fontSize = 22.sp)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(slot.label, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            Text(slot.condition, color = TextMuted, fontSize = 13.sp)
+            val extras = buildList {
+                if (slot.snowfallCm > 0.0) add("Snow ${SnowfallMath.formatAmount(slot.snowfallCm, unit)}")
+                if (slot.precipProbability > 0) add("${slot.precipProbability}% precip")
+            }
+            if (extras.isNotEmpty()) {
+                Text(extras.joinToString(" · "), color = WarningAmber, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        Text(
+            RollingForecast.formatTemperature(slot.temperatureC, unit),
+            color = CostGreen,
+            fontWeight = FontWeight.Bold,
+            fontSize = 18.sp,
+        )
     }
 }
 

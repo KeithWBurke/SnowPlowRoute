@@ -19,8 +19,13 @@ class PhotoStorage(private val context: Context) {
     private val cameraDir: File
         get() = File(context.cacheDir, "camera").apply { mkdirs() }
 
-    fun createCameraCaptureFile(): File =
-        File(cameraDir, "capture-${UUID.randomUUID()}.jpg")
+    fun createCameraCaptureFile(): File {
+        photosDir.mkdirs()
+        cameraDir.mkdirs()
+        return File(cameraDir, "capture-${UUID.randomUUID()}.jpg").apply {
+            if (!exists()) createNewFile()
+        }
+    }
 
     fun uriForFile(file: File): Uri =
         FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)

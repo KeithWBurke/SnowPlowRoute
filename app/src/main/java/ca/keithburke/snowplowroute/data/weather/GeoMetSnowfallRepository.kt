@@ -55,6 +55,8 @@ class GeoMetSnowfallRepository(
             cachedThis != null &&
             cachedLast != null &&
             cachedClimo != null &&
+            cachedThis.source == SOURCE &&
+            cachedLast.source == SOURCE &&
             (cachedThis.permanent || date != today)
 
         if (cacheFresh) {
@@ -71,11 +73,15 @@ class GeoMetSnowfallRepository(
             append("&properties=LOCAL_YEAR,LOCAL_MONTH,LOCAL_DAY,TOTAL_SNOW,TOTAL_SNOW_FLAG,STATION_NAME,CLIMATE_IDENTIFIER")
         }
         val dailyRecords = GeoMetParser.parseDaily(http.get(dailyUrl))
-        val (thisYearSnow, lastYearSnow, priorSnow) = GeoMetParser.sameDateComparison(dailyRecords, date)
+        val (ecccThisYear, ecccLastYear, priorSnow) = GeoMetParser.sameDateComparison(dailyRecords, date)
         val climatologyMean = SnowfallMath.climatologyAverage(priorSnow)
+        val meteoThis = loadOpenMeteoDay(station.propertyLatitude, station.propertyLongitude, date)
+        val meteoLast = loadOpenMeteoDay(station.propertyLatitude, station.propertyLongitude, lastYearDate)
+        val thisYearSnow = ecccThisYear ?: meteoThis?.dailySnowCm
+        val lastYearSnow = ecccLastYear ?: meteoLast?.dailySnowCm
 
-        val thisHourly = loadHourly(station.climateIdentifier, date, thisYearSnow)
-        val lastHourly = loadHourly(station.climateIdentifier, lastYearDate, lastYearSnow)
+        val thisHourly = loadHourly(station, date, thisYearSnow, meteoThis)
+        val lastHourly = loadHourly(station, lastYearDate, lastYearSnow, meteoLast)
 
         val thisEntity = SnowfallCacheEntity(
             climateIdentifier = stationKey,
@@ -200,15 +206,24 @@ class GeoMetSnowfallRepository(
         return null
     }
 
+    private fun loadOpenMeteoDay(latitude: Double, longitude: Double, date: String): OpenMeteoDaySnow? =
+        runCatching {
+            OpenMeteoSnow.parseDay(http.get(OpenMeteoSnow.url(latitude, longitude, date)), date)
+        }.getOrNull()
+
     private fun loadHourly(
-        climateIdentifier: String,
+        station: PropertyStationEntity,
         date: String,
         dailySnowCm: Double?,
+        meteo: OpenMeteoDaySnow?,
     ): ca.keithburke.snowplowroute.domain.HourlySnowEstimate {
+        if (meteo != null && meteo.hourlySnowCm.any { it > 0.0 }) {
+            return SnowfallMath.scaleHourlyToDaily(meteo.hourlySnowCm, dailySnowCm)
+        }
         val parsed = DateFormats.parse(date)
         val url = buildString {
             append("https://api.weather.gc.ca/collections/climate-hourly/items?")
-            append("CLIMATE_IDENTIFIER=").append(WeatherHttpClient.encodeQuery(climateIdentifier))
+            append("CLIMATE_IDENTIFIER=").append(WeatherHttpClient.encodeQuery(station.climateIdentifier))
             append("&LOCAL_YEAR=").append(parsed.year)
             append("&LOCAL_MONTH=").append(parsed.monthValue)
             append("&LOCAL_DAY=").append(parsed.dayOfMonth)
@@ -216,7 +231,12 @@ class GeoMetSnowfallRepository(
             append("&properties=LOCAL_HOUR,TEMP,PRECIP_AMOUNT,WEATHER_ENG_DESC")
         }
         val samples = runCatching { GeoMetParser.parseHourly(http.get(url)) }.getOrDefault(emptyList())
-        return SnowfallMath.estimateHourlySnow(samples, dailySnowCm)
+        val estimated = SnowfallMath.estimateHourlySnow(samples, dailySnowCm)
+        if (estimated.available) return estimated
+        if (meteo != null && (dailySnowCm == null || dailySnowCm <= 0.0)) {
+            return SnowfallMath.scaleHourlyToDaily(meteo.hourlySnowCm, dailySnowCm)
+        }
+        return estimated
     }
 
     private fun comparisonFromCache(
@@ -270,6 +290,6 @@ class GeoMetSnowfallRepository(
     )
 
     companion object {
-        const val SOURCE = "eccc-geomet"
+        const val SOURCE = "eccc-openmeteo-v2"
     }
 }

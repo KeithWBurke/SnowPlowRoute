@@ -169,18 +169,25 @@ object SnowfallMath {
             return HourlySnowEstimate(buckets.map { roundCm(it) }, true, null)
         }
 
-        if (dailySnowCm != null && dailySnowCm > 0.0) {
-            val snowHours = samples.filter { sample ->
-                sample.hour in 0 until HOURS_IN_DAY && isLikelySnowHour(sample)
-            }.map { it.hour }.distinct()
-            if (snowHours.isNotEmpty()) {
-                val share = dailySnowCm / snowHours.size
-                snowHours.forEach { hour -> buckets[hour] = share }
-                return HourlySnowEstimate(buckets.map { roundCm(it) }, true, null)
-            }
-        }
-
         return HourlySnowEstimate(List(HOURS_IN_DAY) { 0.0 }, false, HOURLY_UNAVAILABLE)
+    }
+
+    /**
+     * Scale a real hourly snowfall profile so the 24-hour total matches an official
+     * daily amount. Zero hours stay zero; the daily total is never split evenly.
+     */
+    fun scaleHourlyToDaily(hourlyCm: List<Double>?, dailySnowCm: Double?): HourlySnowEstimate {
+        val hours = normalizeHourly(hourlyCm)
+        val sum = hours.sum()
+        if (sum <= 0.0) {
+            val dailyIsZero = dailySnowCm != null && dailySnowCm <= 0.0
+            return HourlySnowEstimate(hours, dailyIsZero, if (dailyIsZero) null else HOURLY_UNAVAILABLE)
+        }
+        if (dailySnowCm != null && dailySnowCm > 0.0) {
+            val scale = dailySnowCm / sum
+            return HourlySnowEstimate(hours.map { roundCm(it * scale) }, true, null)
+        }
+        return HourlySnowEstimate(hours.map { roundCm(it) }, true, null)
     }
 
     fun isLikelySnowHour(sample: HourlyWeatherSample): Boolean {

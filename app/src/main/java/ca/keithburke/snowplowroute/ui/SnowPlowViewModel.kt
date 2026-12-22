@@ -6,14 +6,15 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import ca.keithburke.snowplowroute.SnowPlowRouteApp
 import ca.keithburke.snowplowroute.data.SnowPlowRepository
-import ca.keithburke.snowplowroute.data.backup.BackupCodec
 import ca.keithburke.snowplowroute.data.cloud.CloudSyncState
 import ca.keithburke.snowplowroute.data.cloud.SupabaseSessionStore
 import ca.keithburke.snowplowroute.data.cloud.SupabaseSyncRepository
 import ca.keithburke.snowplowroute.data.photo.PhotoStorage
+import ca.keithburke.snowplowroute.data.weather.CityForecastRepository
 import ca.keithburke.snowplowroute.data.weather.GeoMetSnowfallRepository
 import ca.keithburke.snowplowroute.data.weather.WeatherSettingsStore
 import ca.keithburke.snowplowroute.domain.AppTab
+import ca.keithburke.snowplowroute.domain.CityForecast
 import ca.keithburke.snowplowroute.domain.Customer
 import ca.keithburke.snowplowroute.domain.CustomerFormState
 import ca.keithburke.snowplowroute.domain.DateFormats
@@ -55,6 +56,9 @@ data class SnowPlowUiState(
     val serviceAreaDraft: String = ServiceArea.DEFAULT_LABEL,
     val snowfallBadge: String = "Snowfall",
     val cloudSync: CloudSyncState = CloudSyncState(),
+    val cityForecast: CityForecast? = null,
+    val forecastLoading: Boolean = false,
+    val forecastError: String? = null,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -62,6 +66,7 @@ class SnowPlowViewModel(
     private val repository: SnowPlowRepository,
     private val photoStorage: PhotoStorage,
     private val snowfallRepository: GeoMetSnowfallRepository,
+    private val forecastRepository: CityForecastRepository,
     private val weatherSettings: WeatherSettingsStore,
     private val syncRepository: SupabaseSyncRepository,
     private val sessionStore: SupabaseSessionStore,
@@ -80,6 +85,9 @@ class SnowPlowViewModel(
     private val serviceArea = MutableStateFlow(weatherSettings.serviceArea())
     private val serviceAreaDraft = MutableStateFlow(weatherSettings.serviceArea())
     private val snowfallBadge = MutableStateFlow("Snowfall")
+    private val cityForecast = MutableStateFlow<CityForecast?>(null)
+    private val forecastLoading = MutableStateFlow(false)
+    private val forecastError = MutableStateFlow<String?>(null)
 
     private val customers = repository.observeCustomers()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -123,6 +131,14 @@ class SnowPlowViewModel(
             snowfallBadge = badge,
             cloudSync = cloud,
         )
+    }.combine(combine(cityForecast, forecastLoading, forecastError) { forecast, loading, error ->
+        Triple(forecast, loading, error)
+    }) { state, forecast ->
+        state.copy(
+            cityForecast = forecast.first,
+            forecastLoading = forecast.second,
+            forecastError = forecast.third,
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SnowPlowUiState())
 
     init {
@@ -147,6 +163,7 @@ class SnowPlowViewModel(
         tab.value = next
         if (next == AppTab.Snowfall) {
             loadSnowfall()
+            loadForecast()
         }
     }
 
@@ -312,23 +329,6 @@ class SnowPlowViewModel(
         }
     }
 
-    suspend fun exportBackupJson(): String = withContext(Dispatchers.IO) {
-        repository.exportBackupJson()
-    }
-
-    fun importBackupJson(raw: String) {
-        viewModelScope.launch {
-            try {
-                val snapshot = withContext(Dispatchers.Default) { BackupCodec.decode(raw) }
-                withContext(Dispatchers.IO) { repository.importBackup(snapshot) }
-                snackbar.value = "Backup imported."
-                requestCloudSync()
-            } catch (error: Exception) {
-                snackbar.value = error.message ?: "Could not import backup."
-            }
-        }
-    }
-
     fun consumeSnackbar() {
         snackbar.value = null
     }
@@ -371,6 +371,7 @@ class SnowPlowViewModel(
         snowfallComparison.value = null
         snowfallError.value = null
         loadSnowfall(forceRefresh = true)
+        loadForecast(forceRefresh = true)
         requestCloudSync()
     }
 
@@ -394,6 +395,26 @@ class SnowPlowViewModel(
                 snowfallComparison.value = null
             } finally {
                 snowfallLoading.value = false
+            }
+        }
+        loadForecast(forceRefresh)
+    }
+
+    fun loadForecast(forceRefresh: Boolean = false) {
+        if (!forceRefresh && cityForecast.value != null && forecastError.value == null) return
+        val location = ServiceArea.normalize(serviceArea.value)
+        viewModelScope.launch {
+            forecastLoading.value = true
+            forecastError.value = null
+            try {
+                cityForecast.value = withContext(Dispatchers.IO) {
+                    forecastRepository.load(location)
+                }
+            } catch (error: Exception) {
+                forecastError.value = error.message ?: "Could not load the city forecast."
+                cityForecast.value = null
+            } finally {
+                forecastLoading.value = false
             }
         }
     }
@@ -494,6 +515,7 @@ class SnowPlowViewModel(
                         repository = app.repository,
                         photoStorage = app.photoStorage,
                         snowfallRepository = app.snowfallRepository,
+                        forecastRepository = app.forecastRepository,
                         weatherSettings = app.weatherSettings,
                         syncRepository = app.syncRepository,
                         sessionStore = app.sessionStore,

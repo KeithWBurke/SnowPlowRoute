@@ -10,6 +10,7 @@ import ca.keithburke.snowplowroute.data.cloud.SupabaseSyncRepository
 import ca.keithburke.snowplowroute.data.db.AppDatabase
 import ca.keithburke.snowplowroute.data.photo.PhotoStorage
 import ca.keithburke.snowplowroute.data.weather.AndroidLocationResolver
+import ca.keithburke.snowplowroute.data.weather.CityForecastRepository
 import ca.keithburke.snowplowroute.data.weather.GeoMetSnowfallRepository
 import ca.keithburke.snowplowroute.data.weather.WeatherSettingsStore
 
@@ -24,6 +25,8 @@ class SnowPlowRouteApp : Application() {
         private set
     lateinit var snowfallRepository: GeoMetSnowfallRepository
         private set
+    lateinit var forecastRepository: CityForecastRepository
+        private set
     lateinit var sessionStore: SupabaseSessionStore
         private set
     lateinit var syncRepository: SupabaseSyncRepository
@@ -37,10 +40,12 @@ class SnowPlowRouteApp : Application() {
         photoStorage = PhotoStorage(this)
         repository = SnowPlowRepository(database, photoStorage)
         weatherSettings = WeatherSettingsStore(this)
+        val locationResolver = AndroidLocationResolver(this)
         snowfallRepository = GeoMetSnowfallRepository(
             database = database,
-            locationResolver = AndroidLocationResolver(this),
+            locationResolver = locationResolver,
         )
+        forecastRepository = CityForecastRepository(locationResolver)
         sessionStore = SupabaseSessionStore(this)
         biometricAuth = BiometricAuthManager(this)
         val http = SupabaseHttp()

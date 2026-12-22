@@ -1,26 +1,24 @@
 package ca.keithburke.snowplowroute.ui.snowfall
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -29,6 +27,8 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,18 +37,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ca.keithburke.snowplowroute.domain.CityForecast
 import ca.keithburke.snowplowroute.domain.DateFormats
 import ca.keithburke.snowplowroute.domain.ForecastSlot
-import ca.keithburke.snowplowroute.domain.HourlySnowPoint
 import ca.keithburke.snowplowroute.domain.RollingForecast
 import ca.keithburke.snowplowroute.domain.ServiceArea
 import ca.keithburke.snowplowroute.domain.SnowUnit
@@ -67,14 +62,12 @@ import ca.keithburke.snowplowroute.ui.theme.SuccessGreen
 import ca.keithburke.snowplowroute.ui.theme.TextMuted
 import ca.keithburke.snowplowroute.ui.theme.TextPrimary
 import ca.keithburke.snowplowroute.ui.theme.WarningAmber
-import java.time.LocalDate
-import java.time.YearMonth
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SnowfallScreen(state: SnowPlowUiState, viewModel: SnowPlowViewModel) {
-    var month by remember(state.snowfallDate) {
-        mutableStateOf(YearMonth.from(DateFormats.parse(state.snowfallDate)))
-    }
+    var showDatePicker by remember { mutableStateOf(false) }
+    var showCityPicker by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.serviceArea, state.snowfallDate) {
         if (state.snowfallComparison == null && !state.snowfallLoading && state.snowfallError == null) {
@@ -92,28 +85,23 @@ fun SnowfallScreen(state: SnowPlowUiState, viewModel: SnowPlowViewModel) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        AppCard {
-            Text("Local Snowfall", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(8.dp))
-            CityPicker(
-                selectedCity = state.serviceArea,
-                draft = state.serviceAreaDraft,
-                onDraftChange = viewModel::updateServiceAreaDraft,
-                onSelect = viewModel::selectServiceArea,
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = state.snowfallComparison?.let { "Station ${it.stationName}" }
-                    ?: "Nearest Environment Canada station",
-                color = TextMuted,
-                fontSize = 13.sp,
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                UnitChip("cm", state.snowUnit == SnowUnit.CM) { viewModel.setSnowUnit(SnowUnit.CM) }
-                UnitChip("in", state.snowUnit == SnowUnit.INCH) { viewModel.setSnowUnit(SnowUnit.INCH) }
-            }
-        }
+        SnowfallDateRow(
+            selectedDate = state.snowfallDate,
+            onPrevious = { viewModel.shiftSnowfallDate(-1) },
+            onNext = { viewModel.shiftSnowfallDate(1) },
+            onOpenPicker = { showDatePicker = true },
+            onToday = { viewModel.setSnowfallDate(DateFormats.today()) },
+        )
+
+        CityAndUnitRow(
+            city = state.serviceArea,
+            unit = state.snowUnit,
+            onCityClick = {
+                viewModel.updateServiceAreaDraft(state.serviceArea)
+                showCityPicker = true
+            },
+            onUnitChange = viewModel::setSnowUnit,
+        )
 
         ForecastSection(
             forecast = state.cityForecast,
@@ -122,30 +110,6 @@ fun SnowfallScreen(state: SnowPlowUiState, viewModel: SnowPlowViewModel) {
             unit = state.snowUnit,
             onRetry = { viewModel.loadForecast(forceRefresh = true) },
         )
-
-        AppCard {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TruckOutlinedButton("◀", { month = month.minusMonths(1) }, modifier = Modifier.weight(0.7f))
-                Text(
-                    DateFormats.displayMonth(month),
-                    color = TextPrimary,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1.6f),
-                    fontSize = 18.sp,
-                )
-                TruckOutlinedButton("▶", { month = month.plusMonths(1) }, modifier = Modifier.weight(0.7f))
-            }
-            Spacer(Modifier.height(8.dp))
-            MonthCalendar(
-                month = month,
-                selectedDate = state.snowfallDate,
-                onSelect = { viewModel.setSnowfallDate(it) },
-            )
-        }
 
         when {
             state.snowfallLoading -> {
@@ -179,6 +143,114 @@ fun SnowfallScreen(state: SnowPlowUiState, viewModel: SnowPlowViewModel) {
             fontSize = 12.sp,
             modifier = Modifier.padding(bottom = 24.dp),
         )
+    }
+
+    if (showDatePicker) {
+        val pickerState = rememberDatePickerState(initialSelectedDateMillis = DateFormats.utcMillis(state.snowfallDate))
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    pickerState.selectedDateMillis?.let { viewModel.setSnowfallDate(DateFormats.fromUtcMillis(it)) }
+                    showDatePicker = false
+                }) { Text("OK") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) { Text("Cancel") }
+            },
+        ) {
+            DatePicker(state = pickerState)
+        }
+    }
+
+    if (showCityPicker) {
+        AlertDialog(
+            onDismissRequest = {
+                showCityPicker = false
+                viewModel.updateServiceAreaDraft(state.serviceArea)
+            },
+            title = { Text("Choose city") },
+            text = {
+                CityPicker(
+                    selectedCity = state.serviceArea,
+                    draft = state.serviceAreaDraft,
+                    onDraftChange = viewModel::updateServiceAreaDraft,
+                    onSelect = { city ->
+                        viewModel.selectServiceArea(city)
+                        showCityPicker = false
+                    },
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showCityPicker = false
+                    viewModel.updateServiceAreaDraft(state.serviceArea)
+                }) { Text("Close") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun SnowfallDateRow(
+    selectedDate: String,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onOpenPicker: () -> Unit,
+    onToday: () -> Unit,
+) {
+    val viewingPast = selectedDate < DateFormats.today()
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TruckOutlinedButton("◀", onPrevious, modifier = Modifier.weight(0.7f))
+        TruckButton(
+            text = "${DateFormats.displayDate(selectedDate)} ▾",
+            onClick = onOpenPicker,
+            modifier = Modifier.weight(2.2f),
+        )
+        TruckOutlinedButton("▶", onNext, modifier = Modifier.weight(0.7f))
+        if (viewingPast) {
+            FilterChip(
+                selected = false,
+                onClick = onToday,
+                label = { Text("Today", fontWeight = FontWeight.Bold) },
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = SlateCard,
+                    labelColor = TextPrimary,
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CityAndUnitRow(
+    city: String,
+    unit: SnowUnit,
+    onCityClick: () -> Unit,
+    onUnitChange: (SnowUnit) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "$city ▾",
+            color = TextMuted,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+                .clickable(onClick = onCityClick)
+                .padding(vertical = 6.dp, horizontal = 2.dp),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            UnitChip("cm", unit == SnowUnit.CM) { onUnitChange(SnowUnit.CM) }
+            UnitChip("in", unit == SnowUnit.INCH) { onUnitChange(SnowUnit.INCH) }
+        }
     }
 }
 
@@ -345,59 +417,6 @@ private fun UnitChip(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun MonthCalendar(
-    month: YearMonth,
-    selectedDate: String,
-    onSelect: (String) -> Unit,
-) {
-    val firstDay = month.atDay(1)
-    val startOffset = firstDay.dayOfWeek.value % 7
-    val days = month.lengthOfMonth()
-    val cells = startOffset + days
-    val rows = (cells + 6) / 7
-    Column {
-        Row(modifier = Modifier.fillMaxWidth()) {
-            listOf("S", "M", "T", "W", "T", "F", "S").forEach { label ->
-                Text(
-                    label,
-                    color = TextMuted,
-                    modifier = Modifier.weight(1f),
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                )
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        repeat(rows) { row ->
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                repeat(7) { col ->
-                    val index = row * 7 + col
-                    val day = index - startOffset + 1
-                    if (day in 1..days) {
-                        val date = DateFormats.format(LocalDate.of(month.year, month.month, day))
-                        val selected = date == selectedDate
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .background(if (selected) PrimaryBlue else SlateCard, RoundedCornerShape(10.dp))
-                                .border(1.dp, if (selected) PrimaryBlue else CardBorder, RoundedCornerShape(10.dp))
-                                .clickable { onSelect(date) },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text("$day", color = TextPrimary, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
-                        }
-                    } else {
-                        Spacer(Modifier.weight(1f).height(48.dp))
-                    }
-                }
-            }
-            Spacer(Modifier.height(4.dp))
-        }
-    }
-}
-
-@Composable
 private fun ComparisonSection(comparison: SnowfallComparison, unit: SnowUnit) {
     AppCard(borderColor = SuccessGreen) {
         Text(comparison.stationName, color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
@@ -426,16 +445,6 @@ private fun ComparisonSection(comparison: SnowfallComparison, unit: SnowUnit) {
         value = SnowfallMath.formatAmount(comparison.climatology?.meanCm, unit),
         modifier = Modifier.fillMaxWidth(),
     )
-    AppCard {
-        Text("Hourly Snowfall", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-        Text("Amount per hour", color = TextMuted, fontSize = 13.sp)
-        Spacer(Modifier.height(8.dp))
-        if (!comparison.hourlyAvailable) {
-            Text(comparison.hourlyNote ?: SnowfallMath.HOURLY_UNAVAILABLE, color = WarningAmber)
-        } else {
-            HourlySnowChart(points = comparison.hourlyCumulative, unit = unit)
-        }
-    }
 }
 
 @Composable
@@ -444,104 +453,5 @@ private fun SnowCard(title: String, subtitle: String, value: String, modifier: M
         Text(title, color = TextMuted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         Text(value, color = CostGreen, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Text(subtitle, color = TextMuted, fontSize = 12.sp)
-    }
-}
-
-@Composable
-private fun HourlySnowChart(points: List<HourlySnowPoint>, unit: SnowUnit) {
-    var selected by remember { mutableStateOf<HourlySnowPoint?>(null) }
-    val maxHourlyCm = points.maxOfOrNull { it.hourlyCm } ?: 0.0
-    val scale = remember(maxHourlyCm, unit) { SnowfallMath.hourlyChartScale(maxHourlyCm, unit) }
-    val axisWidth = 56.dp
-    val chartHeight = 220.dp
-    val gridColor = CardBorder.copy(alpha = 0.9f)
-    val dash = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f) }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(chartHeight),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(
-            modifier = Modifier
-                .width(axisWidth)
-                .fillMaxHeight()
-                .padding(end = 6.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-            horizontalAlignment = Alignment.End,
-        ) {
-            scale.ticks.asReversed().forEach { tick ->
-                Text(
-                    text = SnowfallMath.formatAxisTick(tick, unit),
-                    color = TextMuted,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                )
-            }
-        }
-        Canvas(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .pointerInput(points) {
-                    detectTapGestures { offset ->
-                        if (points.isEmpty()) return@detectTapGestures
-                        val slot = size.width / points.size
-                        val index = (offset.x / slot).toInt().coerceIn(0, points.lastIndex)
-                        selected = points[index]
-                    }
-                },
-        ) {
-            val slot = size.width / points.size.coerceAtLeast(1)
-            val plotHeight = size.height
-            scale.ticks.forEach { tick ->
-                val y = plotHeight - ((tick / scale.maxDisplay) * plotHeight).toFloat()
-                drawLine(
-                    color = gridColor,
-                    start = Offset(0f, y),
-                    end = Offset(size.width, y),
-                    strokeWidth = 1.5f,
-                    pathEffect = dash,
-                )
-            }
-            drawLine(
-                color = TextMuted,
-                start = Offset(0f, 0f),
-                end = Offset(0f, plotHeight),
-                strokeWidth = 2f,
-            )
-            points.forEachIndexed { index, point ->
-                val displayValue = SnowfallMath.convert(point.hourlyCm, unit)
-                val barHeight = ((displayValue / scale.maxDisplay) * plotHeight).toFloat()
-                val left = index * slot + slot * 0.18f
-                val width = slot * 0.64f
-                drawRect(
-                    color = if (selected?.hour == point.hour) CostGreen else PrimaryBlue,
-                    topLeft = Offset(left, plotHeight - barHeight),
-                    size = Size(width, barHeight.coerceAtLeast(if (point.hourlyCm > 0.0) 2f else 0f)),
-                )
-            }
-        }
-    }
-    Spacer(Modifier.height(6.dp))
-    Row(modifier = Modifier.fillMaxWidth()) {
-        Spacer(Modifier.width(axisWidth))
-        Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween) {
-            listOf(0, 6, 12, 18, 23).forEach { hour ->
-                Text(SnowfallMath.hourLabel(hour), color = TextMuted, fontSize = 11.sp)
-            }
-        }
-    }
-    Spacer(Modifier.height(8.dp))
-    val inspected = selected ?: points.maxByOrNull { it.hourlyCm } ?: points.firstOrNull()
-    if (inspected != null) {
-        Text(
-            text = "${SnowfallMath.hourLabel(inspected.hour)} · ${SnowfallMath.formatAmount(inspected.hourlyCm, unit)}",
-            color = TextPrimary,
-            fontSize = 14.sp,
-        )
-        Text("Tap a bar to inspect snowfall for that hour.", color = TextMuted, fontSize = 12.sp)
     }
 }

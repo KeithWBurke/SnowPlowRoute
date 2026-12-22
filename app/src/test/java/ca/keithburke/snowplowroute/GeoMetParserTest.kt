@@ -58,10 +58,8 @@ class GeoMetParserTest {
         val estimate = SnowfallMath.estimateHourlySnow(samples, dailySnowCm = 4.0)
         assertTrue(estimate.available)
         assertEquals(4.0, estimate.hourlyCm.sum(), 0.001)
-        val points = SnowfallMath.hourlyPoints(estimate.hourlyCm)
-        assertEquals(estimate.hourlyCm[0], points[0].hourlyCm, 0.0001)
-        assertEquals(estimate.hourlyCm[14], points[14].hourlyCm, 0.0001)
-        assertEquals(4.0, points.sumOf { it.hourlyCm }, 0.001)
+        assertTrue(estimate.hourlyCm[0] > 0.0)
+        assertTrue(estimate.hourlyCm[14] > 0.0)
     }
 
     @Test

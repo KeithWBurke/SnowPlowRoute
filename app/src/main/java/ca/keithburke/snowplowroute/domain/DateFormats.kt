@@ -35,7 +35,6 @@ object DateFormats {
     fun fromUtcMillis(millis: Long): String =
         java.time.Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate().format(ISO)
 
-    fun displayMonth(yearMonth: YearMonth): String =
-        yearMonth.month.name.lowercase(Locale.US).replaceFirstChar { it.titlecase(Locale.US) } +
-            " ${yearMonth.year}"
+    fun displayDate(date: String): String =
+        parse(date).format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.US))
 }

@@ -348,6 +348,10 @@ class SnowPlowViewModel(
         loadSnowfall()
     }
 
+    fun shiftSnowfallDate(days: Long) {
+        setSnowfallDate(DateFormats.shiftDays(snowfallDate.value, days))
+    }
+
     fun setSnowUnit(unit: SnowUnit) {
         snowUnit.value = unit
         weatherSettings.saveUnit(unit)

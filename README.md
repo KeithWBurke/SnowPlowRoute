@@ -22,20 +22,18 @@ Native Android app for Keith Burke’s snow plow business. It converts the origi
 - Clear Day Checks
 
 ### Snowfall
-- Service-area monthly calendar (tap any date to see total local snowfall)
-- City picker defaults to **Trenton, ON**, with nearby and major Canadian cities plus a typed custom city
+- Compact one-line date picker at the top of the tab (`◀` / `Mon, Dec 22, 2026 ▾` / `▶`, plus **Today** when viewing a past date)
+- Compact city dropdown (`Trenton, ON ▾`) and `cm | in` toggle on one row under the date picker
 - Selected city is saved in preferences and resolved to the nearest active ECCC climate station (for example `TRENTON A`)
 - Current temperature plus a 6-slot Morning/Afternoon/Evening forecast for the saved city
 - Three-way comparison: this year, last year same date, historical average for that calendar date
-- Hourly snowfall bar chart (amount per hour from 12 AM through 11 PM) with tap-to-inspect
-- cm / in toggle (default **cm**)
 - Room cache keyed by station and date
-- Observed station totals: [MSC GeoMet](https://api.weather.gc.ca) (`climate-stations`, `climate-daily`, `climate-hourly`)
-- Hourly snowfall profile and city forecast: Open-Meteo (Environment Canada GEM for Canada)
+- Observed station totals: [MSC GeoMet](https://api.weather.gc.ca) (`climate-stations`, `climate-daily`)
+- Last-year daily totals and city forecast: Open-Meteo (Environment Canada GEM for Canada)
 - Attribution: Weather data: Environment and Climate Change Canada (MSC GeoMet)
 - Canadian locations only
 
-Daily snow comes from GeoMet `TOTAL_SNOW` (cm). Hourly snowfall is estimated from `PRECIP_AMOUNT` when `TEMP <= 1.0°C` (1 mm precip ≈ 1.0 cm snow) and scaled so the 24-hour cumulative total matches the official daily `TOTAL_SNOW` when that value is available.
+Daily snow comes from GeoMet `TOTAL_SNOW` (cm). When the official station total is missing, Open-Meteo daily snowfall is used for that date.
 
 ### Cloud Sync
 - The app stays fully usable offline with Room when signed out

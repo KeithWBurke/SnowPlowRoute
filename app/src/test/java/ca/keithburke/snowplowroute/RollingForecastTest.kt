@@ -89,6 +89,13 @@ class RollingForecastTest {
     }
 
     @Test
+    fun compactDatePickerLabelUsesWeekdayMonthDayAndYear() {
+        assertEquals("Tue, Dec 22, 2026", DateFormats.displayDate("2026-12-22"))
+        assertEquals("2026-12-21", DateFormats.shiftDays("2026-12-22", -1))
+        assertEquals("2026-12-23", DateFormats.shiftDays("2026-12-22", 1))
+    }
+
+    @Test
     fun dailyTotalScalesRealHourlyBarsAndNeverFlatDividesZeroHours() {
         val hourly = MutableList(24) { 0.0 }
         hourly[3] = 0.4

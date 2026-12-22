@@ -1,6 +1,6 @@
 # Snow Plow Route
 
-Native Android app for Keith Burke’s snow plow business. It converts the original single-file HTML Snow Plow Route tool into a Kotlin + Jetpack Compose app with local Room storage, proof-of-service photos, day reports, JSON backup import/export, and property snowfall analytics from Environment and Climate Change Canada.
+Native Android app for Keith Burke’s snow plow business. It converts the original single-file HTML Snow Plow Route tool into a Kotlin + Jetpack Compose app with local Room storage, proof-of-service photos, day reports, JSON backup import/export, and service-area snowfall analytics from Environment and Climate Change Canada.
 
 - **Package:** `ca.keithburke.snowplowroute`
 - **Min SDK:** 26
@@ -11,7 +11,7 @@ Native Android app for Keith Burke’s snow plow business. It converts the origi
 ### Customers
 - Add, edit, and delete customers (name required)
 - Fields: name, address, phone, plow cost, salt cost, notes
-- Snowfall badge/shortcut on each customer card
+- Snowfall shortcut on each customer card opens the service-area Snowfall tab
 
 ### Daily Route
 - Date bar with previous/next day and a native date picker
@@ -22,12 +22,13 @@ Native Android app for Keith Burke’s snow plow business. It converts the origi
 - Clear Day Checks
 
 ### Snowfall
-- Property-tied monthly calendar
-- Nearest active ECCC climate station for the customer address (or a location override)
+- Service-area monthly calendar (tap any date to see total local snowfall)
+- City picker defaults to **Trenton, ON**, with nearby and major Canadian cities plus a typed custom city
+- Selected city is saved in preferences and resolved to the nearest active ECCC climate station (for example `TRENTON A`)
 - Three-way comparison: this year, last year same date, historical average for that calendar date
-- Cumulative hourly running-total bar chart with tap-to-inspect
+- Hourly snowfall bar chart (amount per hour from 12 AM through 11 PM) with tap-to-inspect
 - cm / in toggle (default **cm**)
-- Room cache for station IDs, daily totals, climatology, and hourly arrays
+- Room cache keyed by station and date
 - Weather source: [MSC GeoMet](https://api.weather.gc.ca) (`climate-stations`, `climate-daily`, `climate-hourly`)
 - Attribution: Weather data: Environment and Climate Change Canada (MSC GeoMet)
 - Canadian locations only
@@ -73,4 +74,4 @@ Or copy the APK to the phone and open it, allowing installs from that source if 
 
 - Photos are stored as compressed JPEGs in app-private storage. The database keeps file paths only.
 - Camera capture uses `FileProvider`. The camera hardware feature is optional so the app still installs on devices without a camera.
-- Snowfall lookups need network access the first time a property/date is loaded. Cached dates can be revisited offline.
+- Snowfall lookups need network access the first time a city/date is loaded. Cached station dates can be revisited offline.

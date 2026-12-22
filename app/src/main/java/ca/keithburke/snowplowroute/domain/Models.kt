@@ -62,18 +62,17 @@ data class HourlySnowPoint(
 )
 
 data class SnowDayObservation(
-    val locationKey: String,
+    val climateIdentifier: String,
     val date: String,
     val dailySnowCm: Double?,
     val hourlySnowCm: List<Double>,
     val hourlyAvailable: Boolean,
     val source: String,
     val stationName: String? = null,
-    val climateIdentifier: String? = null,
 )
 
 data class SnowClimatology(
-    val locationKey: String,
+    val climateIdentifier: String,
     val monthDay: String,
     val meanCm: Double,
     val minCm: Double?,

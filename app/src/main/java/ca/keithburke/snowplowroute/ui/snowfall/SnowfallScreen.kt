@@ -28,6 +28,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,14 +44,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ca.keithburke.snowplowroute.domain.DateFormats
 import ca.keithburke.snowplowroute.domain.HourlySnowPoint
+import ca.keithburke.snowplowroute.domain.ServiceArea
 import ca.keithburke.snowplowroute.domain.SnowUnit
 import ca.keithburke.snowplowroute.domain.SnowfallComparison
 import ca.keithburke.snowplowroute.domain.SnowfallMath
 import ca.keithburke.snowplowroute.ui.SnowPlowUiState
 import ca.keithburke.snowplowroute.ui.SnowPlowViewModel
 import ca.keithburke.snowplowroute.ui.components.AppCard
-import ca.keithburke.snowplowroute.ui.components.AppTextField
-import ca.keithburke.snowplowroute.ui.components.EmptyState
 import ca.keithburke.snowplowroute.ui.components.TruckButton
 import ca.keithburke.snowplowroute.ui.components.TruckOutlinedButton
 import ca.keithburke.snowplowroute.ui.theme.CardBorder
@@ -64,12 +64,16 @@ import ca.keithburke.snowplowroute.ui.theme.WarningAmber
 import java.time.LocalDate
 import java.time.YearMonth
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SnowfallScreen(state: SnowPlowUiState, viewModel: SnowPlowViewModel) {
-    val selectedCustomer = state.customers.firstOrNull { it.id == state.snowfallCustomerId }
     var month by remember(state.snowfallDate) {
         mutableStateOf(YearMonth.from(DateFormats.parse(state.snowfallDate)))
+    }
+
+    LaunchedEffect(state.serviceArea, state.snowfallDate) {
+        if (state.snowfallComparison == null && !state.snowfallLoading && state.snowfallError == null) {
+            viewModel.loadSnowfall()
+        }
     }
 
     Column(
@@ -79,42 +83,21 @@ fun SnowfallScreen(state: SnowPlowUiState, viewModel: SnowPlowViewModel) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (state.customers.isEmpty()) {
-            EmptyState(
-                title = "No properties yet",
-                body = "Add a customer with a Canadian address to look up Environment Canada snowfall.",
-            )
-            return@Column
-        }
-
         AppCard {
-            Text("Property Snowfall", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text("Local Snowfall", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
-            CustomerSelector(
-                customers = state.customers.map { it.id to it.name },
-                selectedId = state.snowfallCustomerId,
-                onSelect = {
-                    viewModel.selectSnowfallCustomer(it)
-                    viewModel.loadSnowfall()
-                },
+            CityPicker(
+                selectedCity = state.serviceArea,
+                draft = state.serviceAreaDraft,
+                onDraftChange = viewModel::updateServiceAreaDraft,
+                onSelect = viewModel::selectServiceArea,
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             Text(
-                text = selectedCustomer?.address?.ifBlank { "No saved address" } ?: "Select a property",
+                text = state.snowfallComparison?.let { "Station ${it.stationName}" }
+                    ?: "Nearest Environment Canada station",
                 color = TextMuted,
-                fontSize = 14.sp,
-            )
-            Spacer(Modifier.height(8.dp))
-            AppTextField(
-                value = state.locationOverrideDraft,
-                onValueChange = viewModel::updateLocationOverrideDraft,
-                label = "Location override (optional)",
-            )
-            Spacer(Modifier.height(8.dp))
-            TruckOutlinedButton(
-                text = "Save Location Override",
-                onClick = viewModel::saveLocationOverride,
-                modifier = Modifier.fillMaxWidth(),
+                fontSize = 13.sp,
             )
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -179,32 +162,59 @@ fun SnowfallScreen(state: SnowPlowUiState, viewModel: SnowPlowViewModel) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CustomerSelector(
-    customers: List<Pair<String, String>>,
-    selectedId: String?,
+private fun CityPicker(
+    selectedCity: String,
+    draft: String,
+    onDraftChange: (String) -> Unit,
     onSelect: (String) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val selectedName = customers.firstOrNull { it.first == selectedId }?.second ?: "Select property"
+    val query = if (expanded) draft else selectedCity
+    val typingCustom = expanded && draft.trim() != selectedCity
+    val matches = if (typingCustom) ServiceArea.filterCities(draft) else ServiceArea.POPULAR_CITIES
+    val typedCity = draft.trim()
+    val showCustom = typingCustom && typedCity.isNotBlank() && ServiceArea.matchPopularCity(typedCity) == null
+
     ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
         OutlinedTextField(
-            value = selectedName,
-            onValueChange = {},
-            readOnly = true,
-            label = { Text("Customer / property") },
+            value = query,
+            onValueChange = {
+                onDraftChange(it)
+                expanded = true
+            },
+            label = { Text("City") },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
+            singleLine = true,
             modifier = Modifier
                 .menuAnchor()
                 .fillMaxWidth(),
         )
-        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            customers.forEach { (id, name) ->
+        ExposedDropdownMenu(expanded = expanded, onDismissRequest = {
+            expanded = false
+            onDraftChange(selectedCity)
+        }) {
+            matches.forEach { city ->
                 DropdownMenuItem(
-                    text = { Text(name) },
+                    text = { Text(city.label) },
                     onClick = {
-                        onSelect(id)
+                        onSelect(city.label)
                         expanded = false
                     },
+                )
+            }
+            if (showCustom) {
+                DropdownMenuItem(
+                    text = { Text("Use “$typedCity”") },
+                    onClick = {
+                        onSelect(typedCity)
+                        expanded = false
+                    },
+                )
+            } else if (matches.isEmpty()) {
+                DropdownMenuItem(
+                    text = { Text(ServiceArea.OTHER_CITY_LABEL) },
+                    onClick = { expanded = true },
+                    enabled = false,
                 )
             }
         }
@@ -309,12 +319,13 @@ private fun ComparisonSection(comparison: SnowfallComparison, unit: SnowUnit) {
         modifier = Modifier.fillMaxWidth(),
     )
     AppCard {
-        Text("Cumulative snowfall through the day", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        Text("Hourly Snowfall", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        Text("Amount per hour", color = TextMuted, fontSize = 13.sp)
         Spacer(Modifier.height(8.dp))
         if (!comparison.hourlyAvailable) {
             Text(comparison.hourlyNote ?: SnowfallMath.HOURLY_UNAVAILABLE, color = WarningAmber)
         } else {
-            CumulativeSnowChart(points = comparison.hourlyCumulative, unit = unit)
+            HourlySnowChart(points = comparison.hourlyCumulative, unit = unit)
         }
     }
 }
@@ -329,9 +340,9 @@ private fun SnowCard(title: String, subtitle: String, value: String, modifier: M
 }
 
 @Composable
-private fun CumulativeSnowChart(points: List<HourlySnowPoint>, unit: SnowUnit) {
+private fun HourlySnowChart(points: List<HourlySnowPoint>, unit: SnowUnit) {
     var selected by remember { mutableStateOf<HourlySnowPoint?>(null) }
-    val maxCumulative = (points.maxOfOrNull { it.cumulativeCm } ?: 0.0).coerceAtLeast(0.1)
+    val maxHourly = (points.maxOfOrNull { it.hourlyCm } ?: 0.0).coerceAtLeast(0.1)
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
@@ -348,32 +359,30 @@ private fun CumulativeSnowChart(points: List<HourlySnowPoint>, unit: SnowUnit) {
         val slot = size.width / points.size.coerceAtLeast(1)
         val chartHeight = size.height - 8f
         points.forEachIndexed { index, point ->
-            val barHeight = ((point.cumulativeCm / maxCumulative) * chartHeight).toFloat()
-            val incrementHeight = ((point.hourlyCm / maxCumulative) * chartHeight).toFloat()
+            val barHeight = ((point.hourlyCm / maxHourly) * chartHeight).toFloat()
             val left = index * slot + slot * 0.15f
             val width = slot * 0.7f
             drawRect(
-                color = PrimaryBlue,
+                color = if (selected?.hour == point.hour) CostGreen else PrimaryBlue,
                 topLeft = Offset(left, chartHeight - barHeight),
-                size = Size(width, barHeight),
+                size = Size(width, barHeight.coerceAtLeast(if (point.hourlyCm > 0.0) 2f else 0f)),
             )
-            if (incrementHeight > 0f) {
-                drawRect(
-                    color = CostGreen,
-                    topLeft = Offset(left, chartHeight - barHeight),
-                    size = Size(width, incrementHeight.coerceAtMost(barHeight)),
-                )
-            }
+        }
+    }
+    Spacer(Modifier.height(6.dp))
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        listOf(0, 6, 12, 18, 23).forEach { hour ->
+            Text(SnowfallMath.hourLabel(hour), color = TextMuted, fontSize = 11.sp)
         }
     }
     Spacer(Modifier.height(8.dp))
-    val inspected = selected ?: points.lastOrNull()
+    val inspected = selected ?: points.maxByOrNull { it.hourlyCm } ?: points.firstOrNull()
     if (inspected != null) {
         Text(
-            text = "${SnowfallMath.hourLabel(inspected.hour)} · hourly ${SnowfallMath.formatAmount(inspected.hourlyCm, unit)} · cumulative ${SnowfallMath.formatAmount(inspected.cumulativeCm, unit)}",
+            text = "${SnowfallMath.hourLabel(inspected.hour)} · ${SnowfallMath.formatAmount(inspected.hourlyCm, unit)}",
             color = TextPrimary,
             fontSize = 14.sp,
         )
-        Text("Tap a bar to inspect that hour. Green shows the hour’s increment.", color = TextMuted, fontSize = 12.sp)
+        Text("Tap a bar to inspect snowfall for that hour.", color = TextMuted, fontSize = 12.sp)
     }
 }

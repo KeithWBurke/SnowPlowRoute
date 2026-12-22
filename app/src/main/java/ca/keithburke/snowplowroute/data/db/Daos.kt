@@ -93,8 +93,8 @@ interface DayReportDao {
 
 @Dao
 interface SnowfallCacheDao {
-    @Query("SELECT * FROM snowfall_cache WHERE locationKey = :locationKey AND date = :date")
-    suspend fun get(locationKey: String, date: String): SnowfallCacheEntity?
+    @Query("SELECT * FROM snowfall_cache WHERE climateIdentifier = :climateIdentifier AND date = :date")
+    suspend fun get(climateIdentifier: String, date: String): SnowfallCacheEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: SnowfallCacheEntity)
@@ -105,8 +105,8 @@ interface SnowfallCacheDao {
 
 @Dao
 interface SnowfallClimatologyDao {
-    @Query("SELECT * FROM snowfall_climatology WHERE locationKey = :locationKey AND monthDay = :monthDay")
-    suspend fun get(locationKey: String, monthDay: String): SnowfallClimatologyEntity?
+    @Query("SELECT * FROM snowfall_climatology WHERE climateIdentifier = :climateIdentifier AND monthDay = :monthDay")
+    suspend fun get(climateIdentifier: String, monthDay: String): SnowfallClimatologyEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: SnowfallClimatologyEntity)

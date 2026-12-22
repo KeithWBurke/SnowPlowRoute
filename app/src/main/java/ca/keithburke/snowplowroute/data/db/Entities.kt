@@ -91,27 +91,26 @@ data class DayReportEntity(
 
 @Entity(
     tableName = "snowfall_cache",
-    primaryKeys = ["locationKey", "date"],
+    primaryKeys = ["climateIdentifier", "date"],
 )
 data class SnowfallCacheEntity(
-    val locationKey: String,
+    val climateIdentifier: String,
     val date: String,
     val dailySnowCm: Double?,
     val hourlySnowCmJson: String,
     val hourlyAvailable: Boolean,
     val source: String,
     val stationName: String?,
-    val climateIdentifier: String?,
     val fetchedAt: Long,
     val permanent: Boolean,
 )
 
 @Entity(
     tableName = "snowfall_climatology",
-    primaryKeys = ["locationKey", "monthDay"],
+    primaryKeys = ["climateIdentifier", "monthDay"],
 )
 data class SnowfallClimatologyEntity(
-    val locationKey: String,
+    val climateIdentifier: String,
     val monthDay: String,
     val meanCm: Double,
     val minCm: Double?,

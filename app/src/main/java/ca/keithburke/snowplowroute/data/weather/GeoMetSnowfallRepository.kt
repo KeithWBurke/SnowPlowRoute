@@ -7,6 +7,7 @@ import ca.keithburke.snowplowroute.data.db.SnowfallClimatologyEntity
 import ca.keithburke.snowplowroute.domain.ClimateStation
 import ca.keithburke.snowplowroute.domain.DateFormats
 import ca.keithburke.snowplowroute.domain.GeoPoint
+import ca.keithburke.snowplowroute.domain.ServiceArea
 import ca.keithburke.snowplowroute.domain.SnowClimatology
 import ca.keithburke.snowplowroute.domain.SnowDayObservation
 import ca.keithburke.snowplowroute.domain.SnowfallComparison
@@ -29,9 +30,9 @@ class GeoMetSnowfallRepository(
     private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun peekCachedDaily(location: String, date: String): Double? {
-        val key = SnowfallMath.locationKey(location)
-        if (key.isBlank()) return null
-        return cacheDao.get(key, date)?.dailySnowCm
+        val areaKey = ServiceArea.locationKey(location)
+        val station = stationDao.get(areaKey) ?: return null
+        return cacheDao.get(ServiceArea.stationCacheKey(station.climateIdentifier), date)?.dailySnowCm
     }
 
     suspend fun loadComparison(
@@ -39,29 +40,27 @@ class GeoMetSnowfallRepository(
         date: String,
         forceRefresh: Boolean = false,
     ): SnowfallComparison {
-        val trimmed = location.trim()
-        require(trimmed.isNotEmpty()) { "Enter a property address or location override." }
-        val locationKey = SnowfallMath.locationKey(trimmed)
+        val trimmed = ServiceArea.normalize(location)
+        val areaKey = ServiceArea.locationKey(trimmed)
         val lastYearDate = DateFormats.sameDateLastYear(date)
         val monthDay = DateFormats.monthDay(date)
+        val station = resolveStation(trimmed, areaKey, forceRefresh)
+        val stationKey = ServiceArea.stationCacheKey(station.climateIdentifier)
 
-        val cachedThis = cacheDao.get(locationKey, date)
-        val cachedLast = cacheDao.get(locationKey, lastYearDate)
-        val cachedClimo = climatologyDao.get(locationKey, monthDay)
-        val cachedStation = stationDao.get(locationKey)
+        val cachedThis = cacheDao.get(stationKey, date)
+        val cachedLast = cacheDao.get(stationKey, lastYearDate)
+        val cachedClimo = climatologyDao.get(stationKey, monthDay)
         val today = DateFormats.today()
         val cacheFresh = !forceRefresh &&
             cachedThis != null &&
             cachedLast != null &&
             cachedClimo != null &&
-            cachedStation != null &&
             (cachedThis.permanent || date != today)
 
         if (cacheFresh) {
-            return comparisonFromCache(date, trimmed, cachedStation!!, cachedThis!!, cachedLast!!, cachedClimo!!)
+            return comparisonFromCache(date, trimmed, station, cachedThis!!, cachedLast!!, cachedClimo!!)
         }
 
-        val station = resolveStation(trimmed, locationKey, forceRefresh)
         val parsed = DateFormats.parse(date)
         val dailyUrl = buildString {
             append("https://api.weather.gc.ca/collections/climate-daily/items?")
@@ -79,26 +78,24 @@ class GeoMetSnowfallRepository(
         val lastHourly = loadHourly(station.climateIdentifier, lastYearDate, lastYearSnow)
 
         val thisEntity = SnowfallCacheEntity(
-            locationKey = locationKey,
+            climateIdentifier = stationKey,
             date = date,
             dailySnowCm = thisYearSnow,
             hourlySnowCmJson = json.encodeToString(thisHourly.hourlyCm),
             hourlyAvailable = thisHourly.available,
             source = SOURCE,
             stationName = station.stationName,
-            climateIdentifier = station.climateIdentifier,
             fetchedAt = System.currentTimeMillis(),
             permanent = date < today,
         )
         val lastEntity = SnowfallCacheEntity(
-            locationKey = locationKey,
+            climateIdentifier = stationKey,
             date = lastYearDate,
             dailySnowCm = lastYearSnow,
             hourlySnowCmJson = json.encodeToString(lastHourly.hourlyCm),
             hourlyAvailable = lastHourly.available,
             source = SOURCE,
             stationName = station.stationName,
-            climateIdentifier = station.climateIdentifier,
             fetchedAt = System.currentTimeMillis(),
             permanent = true,
         )
@@ -107,7 +104,7 @@ class GeoMetSnowfallRepository(
 
         val climoEntity = if (climatologyMean != null) {
             SnowfallClimatologyEntity(
-                locationKey = locationKey,
+                climateIdentifier = stationKey,
                 monthDay = monthDay,
                 meanCm = climatologyMean,
                 minCm = priorSnow.minOrNull(),
@@ -128,7 +125,7 @@ class GeoMetSnowfallRepository(
             thisYear = thisEntity.toObservation(),
             lastYear = lastEntity.toObservation(),
             climatology = climoEntity?.toDomain(),
-            hourlyCumulative = SnowfallMath.cumulativeHourly(thisHourly.hourlyCm),
+            hourlyCumulative = SnowfallMath.hourlyPoints(thisHourly.hourlyCm),
             hourlyAvailable = thisHourly.available,
             hourlyNote = thisHourly.note,
             sourceLabel = SnowfallMath.ECCC_ATTRIBUTION,
@@ -145,11 +142,13 @@ class GeoMetSnowfallRepository(
             stationDao.get(locationKey)?.let { return it }
         }
         val point = locationResolver.resolve(location)
-            ?: throw IllegalStateException("Could not geocode \"$location\". Try a more complete Canadian address.")
+            ?: ServiceArea.knownPoint(location)
+            ?: throw IllegalStateException("Could not find \"$location\". Try a Canadian town or city name.")
         if (!CanadaLocation.isCanadian(point.countryCode, point.latitude, point.longitude)) {
             throw CanadianLocationException()
         }
         val station = findNearestStation(point)
+            ?: defaultStationIfNeeded(location, point)
             ?: throw CanadianLocationException()
         val entity = PropertyStationEntity(
             locationKey = locationKey,
@@ -167,6 +166,23 @@ class GeoMetSnowfallRepository(
         return entity
     }
 
+    private fun defaultStationIfNeeded(location: String, point: GeoPoint): ClimateStation? {
+        if (!ServiceArea.isDefaultArea(location) &&
+            (point.latitude != ServiceArea.DEFAULT_LATITUDE || point.longitude != ServiceArea.DEFAULT_LONGITUDE)
+        ) {
+            return null
+        }
+        return ClimateStation(
+            climateIdentifier = ServiceArea.DEFAULT_CLIMATE_IDENTIFIER,
+            stationName = ServiceArea.DEFAULT_STATION_NAME,
+            latitude = ServiceArea.DEFAULT_LATITUDE,
+            longitude = ServiceArea.DEFAULT_LONGITUDE,
+            dailyLastDate = LocalDate.now().toString(),
+            hasHourlyData = true,
+            country = "CAN",
+        )
+    }
+
     private fun findNearestStation(point: GeoPoint): ClimateStation? {
         val today = LocalDate.now().toString()
         val deltas = listOf(0.4 to 0.6, 1.0 to 1.5, 2.5 to 3.5)
@@ -178,7 +194,7 @@ class GeoMetSnowfallRepository(
                 point.latitude + dLat,
             ).joinToString(",")
             val url = "https://api.weather.gc.ca/collections/climate-stations/items?bbox=$bbox&f=json&limit=200"
-            val stations = GeoMetParser.parseStations(http.get(url))
+            val stations = runCatching { GeoMetParser.parseStations(http.get(url)) }.getOrDefault(emptyList())
             StationSelector.nearestActive(point, stations, today)?.let { return it }
         }
         return null
@@ -220,7 +236,7 @@ class GeoMetSnowfallRepository(
             thisYear = thisYear.toObservation(),
             lastYear = lastYear.toObservation(),
             climatology = climatology.toDomain(),
-            hourlyCumulative = SnowfallMath.cumulativeHourly(hourly),
+            hourlyCumulative = SnowfallMath.hourlyPoints(hourly),
             hourlyAvailable = thisYear.hourlyAvailable,
             hourlyNote = if (thisYear.hourlyAvailable) null else SnowfallMath.HOURLY_UNAVAILABLE,
             sourceLabel = SnowfallMath.ECCC_ATTRIBUTION,
@@ -229,14 +245,13 @@ class GeoMetSnowfallRepository(
     }
 
     private fun SnowfallCacheEntity.toObservation() = SnowDayObservation(
-        locationKey = locationKey,
+        climateIdentifier = climateIdentifier,
         date = date,
         dailySnowCm = dailySnowCm,
         hourlySnowCm = hourlyList(),
         hourlyAvailable = hourlyAvailable,
         source = source,
         stationName = stationName,
-        climateIdentifier = climateIdentifier,
     )
 
     private fun SnowfallCacheEntity.hourlyList(): List<Double> =
@@ -245,7 +260,7 @@ class GeoMetSnowfallRepository(
             .let { SnowfallMath.normalizeHourly(it) }
 
     private fun SnowfallClimatologyEntity.toDomain() = SnowClimatology(
-        locationKey = locationKey,
+        climateIdentifier = climateIdentifier,
         monthDay = monthDay,
         meanCm = meanCm,
         minCm = minCm,

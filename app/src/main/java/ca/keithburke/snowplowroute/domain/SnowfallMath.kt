@@ -57,10 +57,10 @@ object SnowfallMath {
     }
 
     /**
-     * Running total from midnight through each hour.
-     * Index 0 is 12:00 AM–1:00 AM; index 14 is through 2:00 PM.
+     * Per-hour snowfall from midnight through 11 PM.
+     * Index 0 is 12:00 AM–1:00 AM; index 14 is 2:00 PM–3:00 PM.
      */
-    fun cumulativeHourly(hourlyCm: List<Double>?): List<HourlySnowPoint> {
+    fun hourlyPoints(hourlyCm: List<Double>?): List<HourlySnowPoint> {
         val hours = normalizeHourly(hourlyCm)
         var running = 0.0
         return hours.mapIndexed { hour, amount ->
@@ -72,6 +72,12 @@ object SnowfallMath {
             )
         }
     }
+
+    /**
+     * Running total from midnight through each hour.
+     * Index 0 is 12:00 AM–1:00 AM; index 14 is through 2:00 PM.
+     */
+    fun cumulativeHourly(hourlyCm: List<Double>?): List<HourlySnowPoint> = hourlyPoints(hourlyCm)
 
     fun climatologyAverage(dailyTotalsCm: List<Double>): Double? {
         val usable = dailyTotalsCm.filter { it.isFinite() }

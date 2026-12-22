@@ -116,10 +116,10 @@ fun CustomersScreen(state: SnowPlowUiState, viewModel: SnowPlowViewModel) {
             state.customers.forEach { customer ->
                 CustomerCard(
                     customer = customer,
-                    snowfallBadge = state.snowfallBadges[customer.id] ?: "Snowfall",
+                    snowfallBadge = state.snowfallBadge,
                     onEdit = { viewModel.startEdit(customer) },
                     onDelete = { pendingDelete = customer },
-                    onSnowfall = { viewModel.openSnowfall(customer.id) },
+                    onSnowfall = { viewModel.openSnowfall() },
                 )
             }
         }

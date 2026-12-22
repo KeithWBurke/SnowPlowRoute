@@ -14,7 +14,7 @@ import androidx.room.RoomDatabase
         SnowfallClimatologyEntity::class,
         PropertyStationEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {

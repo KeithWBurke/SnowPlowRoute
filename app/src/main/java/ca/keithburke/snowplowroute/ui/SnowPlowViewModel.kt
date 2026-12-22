@@ -17,6 +17,7 @@ import ca.keithburke.snowplowroute.domain.DateFormats
 import ca.keithburke.snowplowroute.domain.DayReport
 import ca.keithburke.snowplowroute.domain.RouteCalculator
 import ca.keithburke.snowplowroute.domain.RouteStopUi
+import ca.keithburke.snowplowroute.domain.ServiceArea
 import ca.keithburke.snowplowroute.domain.SnowUnit
 import ca.keithburke.snowplowroute.domain.SnowfallComparison
 import ca.keithburke.snowplowroute.domain.SnowfallMath
@@ -42,14 +43,14 @@ data class SnowPlowUiState(
     val dayTotal: Double = 0.0,
     val savedReport: DayReport? = null,
     val snackbar: String? = null,
-    val snowfallCustomerId: String? = null,
     val snowfallDate: String = DateFormats.today(),
     val snowfallComparison: SnowfallComparison? = null,
     val snowfallLoading: Boolean = false,
     val snowfallError: String? = null,
     val snowUnit: SnowUnit = SnowUnit.CM,
-    val locationOverrideDraft: String = "",
-    val snowfallBadges: Map<String, String> = emptyMap(),
+    val serviceArea: String = ServiceArea.DEFAULT_LABEL,
+    val serviceAreaDraft: String = ServiceArea.DEFAULT_LABEL,
+    val snowfallBadge: String = "Snowfall",
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -65,14 +66,14 @@ class SnowPlowViewModel(
     private val editingId = MutableStateFlow<String?>(null)
     private val selectedDate = MutableStateFlow(DateFormats.today())
     private val snackbar = MutableStateFlow<String?>(null)
-    private val snowfallCustomerId = MutableStateFlow<String?>(null)
     private val snowfallDate = MutableStateFlow(DateFormats.today())
     private val snowfallComparison = MutableStateFlow<SnowfallComparison?>(null)
     private val snowfallLoading = MutableStateFlow(false)
     private val snowfallError = MutableStateFlow<String?>(null)
     private val snowUnit = MutableStateFlow(weatherSettings.unit())
-    private val locationOverrideDraft = MutableStateFlow("")
-    private val snowfallBadges = MutableStateFlow<Map<String, String>>(emptyMap())
+    private val serviceArea = MutableStateFlow(weatherSettings.serviceArea())
+    private val serviceAreaDraft = MutableStateFlow(weatherSettings.serviceArea())
+    private val snowfallBadge = MutableStateFlow("Snowfall")
 
     private val customers = repository.observeCustomers()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -87,14 +88,14 @@ class SnowPlowViewModel(
         combine(tab, customers, form, editingId, selectedDate) { t, c, f, e, d ->
             Quint(t, c, f, e, d)
         },
-        combine(routeStops, savedReport, snackbar, snowfallCustomerId, snowfallDate) { r, s, n, cid, sd ->
-            Quint(r, s, n, cid, sd)
+        combine(routeStops, savedReport, snackbar, snowfallDate, snowfallComparison) { r, s, n, sd, cmp ->
+            Quint(r, s, n, sd, cmp)
         },
-        combine(snowfallComparison, snowfallLoading, snowfallError, snowUnit, locationOverrideDraft) { cmp, loading, err, unit, override ->
-            Quint(cmp, loading, err, unit, override)
+        combine(snowfallLoading, snowfallError, snowUnit, serviceArea, serviceAreaDraft) { loading, err, unit, area, draft ->
+            Quint(loading, err, unit, area, draft)
         },
-        snowfallBadges,
-    ) { first, second, third, badges ->
+        snowfallBadge,
+    ) { first, second, third, badge ->
         SnowPlowUiState(
             tab = first.a,
             customers = first.b,
@@ -105,28 +106,21 @@ class SnowPlowViewModel(
             dayTotal = RouteCalculator.dayTotal(second.a),
             savedReport = second.b,
             snackbar = second.c,
-            snowfallCustomerId = second.d,
-            snowfallDate = second.e,
-            snowfallComparison = third.a,
-            snowfallLoading = third.b,
-            snowfallError = third.c,
-            snowUnit = third.d,
-            locationOverrideDraft = third.e,
-            snowfallBadges = badges,
+            snowfallDate = second.d,
+            snowfallComparison = second.e,
+            snowfallLoading = third.a,
+            snowfallError = third.b,
+            snowUnit = third.c,
+            serviceArea = third.d,
+            serviceAreaDraft = third.e,
+            snowfallBadge = badge,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SnowPlowUiState())
 
     init {
         viewModelScope.launch {
-            combine(customers, selectedDate, snowUnit) { list, date, unit -> Triple(list, date, unit) }
-                .collect { (list, date, unit) -> refreshBadges(list, date, unit) }
-        }
-        viewModelScope.launch {
-            customers.collect { list ->
-                if (snowfallCustomerId.value == null && list.isNotEmpty()) {
-                    selectSnowfallCustomer(list.first().id)
-                }
-            }
+            combine(selectedDate, snowUnit, serviceArea) { date, unit, area -> Triple(date, unit, area) }
+                .collect { (date, unit, _) -> refreshBadge(date, unit) }
         }
     }
 
@@ -186,7 +180,6 @@ class SnowPlowViewModel(
         viewModelScope.launch {
             repository.deleteCustomer(id)
             if (editingId.value == id) cancelEdit()
-            if (snowfallCustomerId.value == id) snowfallCustomerId.value = null
             snackbar.value = "Customer deleted."
         }
     }
@@ -306,18 +299,10 @@ class SnowPlowViewModel(
         snackbar.value = message
     }
 
-    fun openSnowfall(customerId: String, date: String = selectedDate.value) {
-        selectSnowfallCustomer(customerId)
+    fun openSnowfall(date: String = selectedDate.value) {
         snowfallDate.value = date
         tab.value = AppTab.Snowfall
         loadSnowfall()
-    }
-
-    fun selectSnowfallCustomer(customerId: String) {
-        snowfallCustomerId.value = customerId
-        locationOverrideDraft.value = weatherSettings.locationOverride(customerId)
-        snowfallComparison.value = null
-        snowfallError.value = null
     }
 
     fun setSnowfallDate(date: String) {
@@ -329,38 +314,32 @@ class SnowPlowViewModel(
         snowUnit.value = unit
         weatherSettings.saveUnit(unit)
         viewModelScope.launch {
-            refreshBadges(customers.value, selectedDate.value, unit)
+            refreshBadge(selectedDate.value, unit)
         }
     }
 
-    fun updateLocationOverrideDraft(value: String) {
-        locationOverrideDraft.value = value
+    fun updateServiceAreaDraft(value: String) {
+        serviceAreaDraft.value = value
     }
 
-    fun saveLocationOverride() {
-        val customerId = snowfallCustomerId.value ?: return
-        weatherSettings.saveLocationOverride(customerId, locationOverrideDraft.value)
-        snackbar.value = "Location override saved."
+    fun selectServiceArea(city: String) {
+        val next = ServiceArea.normalize(city)
+        val unchanged = next == serviceArea.value
+        weatherSettings.saveServiceArea(next)
+        serviceArea.value = next
+        serviceAreaDraft.value = next
+        if (unchanged && snowfallComparison.value != null) return
+        snowfallComparison.value = null
+        snowfallError.value = null
         loadSnowfall(forceRefresh = true)
     }
 
+    fun saveServiceArea() {
+        selectServiceArea(serviceAreaDraft.value)
+    }
+
     fun loadSnowfall(forceRefresh: Boolean = false) {
-        val customer = customers.value.firstOrNull { it.id == snowfallCustomerId.value }
-            ?: customers.value.firstOrNull()
-        if (customer == null) {
-            snowfallError.value = "Add a customer to look up property snowfall."
-            return
-        }
-        if (snowfallCustomerId.value == null) {
-            snowfallCustomerId.value = customer.id
-            locationOverrideDraft.value = weatherSettings.locationOverride(customer.id)
-        }
-        val location = weatherSettings.locationOverride(customer.id).ifBlank { customer.address }
-        if (location.isBlank()) {
-            snowfallError.value = "This customer has no address. Add an address or a location override."
-            snowfallComparison.value = null
-            return
-        }
+        val location = ServiceArea.normalize(serviceArea.value)
         viewModelScope.launch {
             snowfallLoading.value = true
             snowfallError.value = null
@@ -369,7 +348,7 @@ class SnowPlowViewModel(
                     snowfallRepository.loadComparison(location, snowfallDate.value, forceRefresh)
                 }
                 snowfallComparison.value = comparison
-                refreshBadges(customers.value, selectedDate.value, snowUnit.value)
+                refreshBadge(selectedDate.value, snowUnit.value)
             } catch (error: Exception) {
                 snowfallError.value = error.message ?: "Could not load snowfall."
                 snowfallComparison.value = null
@@ -379,19 +358,15 @@ class SnowPlowViewModel(
         }
     }
 
-    private suspend fun refreshBadges(list: List<Customer>, date: String, unit: SnowUnit) {
-        val badges = withContext(Dispatchers.IO) {
-            list.associate { customer ->
-                val location = weatherSettings.locationOverride(customer.id).ifBlank { customer.address }
-                val cached = if (location.isBlank()) null else snowfallRepository.peekCachedDaily(location, date)
-                customer.id to if (cached == null) {
-                    "Snowfall"
-                } else {
-                    "❄ ${SnowfallMath.formatAmount(cached, unit)}"
-                }
-            }
+    private suspend fun refreshBadge(date: String, unit: SnowUnit) {
+        val cached = withContext(Dispatchers.IO) {
+            snowfallRepository.peekCachedDaily(serviceArea.value, date)
         }
-        snowfallBadges.value = badges
+        snowfallBadge.value = if (cached == null) {
+            "Snowfall"
+        } else {
+            "❄ ${SnowfallMath.formatAmount(cached, unit)}"
+        }
     }
 
     companion object {

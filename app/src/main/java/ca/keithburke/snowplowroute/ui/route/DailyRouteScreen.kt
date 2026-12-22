@@ -167,7 +167,7 @@ fun DailyRouteScreen(
             state.routeStops.forEach { stop ->
                 RouteStopCard(
                     stop = stop,
-                    snowfallBadge = state.snowfallBadges[stop.stop.customerId] ?: "Snowfall",
+                    snowfallBadge = state.snowfallBadge,
                     onToggle = { viewModel.toggleCompleted(stop) },
                     onMoveUp = { viewModel.moveStop(stop, -1) },
                     onMoveDown = { viewModel.moveStop(stop, 1) },
@@ -199,7 +199,7 @@ fun DailyRouteScreen(
                         }
                     },
                     onRemove = { pendingRemove = stop },
-                    onSnowfall = { viewModel.openSnowfall(stop.stop.customerId, stop.stop.date) },
+                    onSnowfall = { viewModel.openSnowfall(stop.stop.date) },
                 )
             }
         }

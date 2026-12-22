@@ -1,6 +1,7 @@
 package ca.keithburke.snowplowroute.data.weather
 
 import android.content.Context
+import ca.keithburke.snowplowroute.domain.ServiceArea
 import ca.keithburke.snowplowroute.domain.SnowUnit
 
 class WeatherSettingsStore(context: Context) {
@@ -13,21 +14,15 @@ class WeatherSettingsStore(context: Context) {
         prefs.edit().putString(KEY_UNIT, unit.name).apply()
     }
 
-    fun locationOverride(customerId: String): String =
-        prefs.getString(overrideKey(customerId), "").orEmpty()
+    fun serviceArea(): String = ServiceArea.normalize(prefs.getString(KEY_SERVICE_AREA, ServiceArea.DEFAULT_LABEL))
 
-    fun saveLocationOverride(customerId: String, location: String) {
-        val key = overrideKey(customerId)
-        if (location.isBlank()) {
-            prefs.edit().remove(key).apply()
-        } else {
-            prefs.edit().putString(key, location.trim()).apply()
-        }
+    fun saveServiceArea(location: String) {
+        prefs.edit().putString(KEY_SERVICE_AREA, ServiceArea.normalize(location)).apply()
     }
 
     companion object {
         private const val PREFS = "snow_plow_weather"
         private const val KEY_UNIT = "snow_unit"
-        private fun overrideKey(customerId: String) = "location_override_$customerId"
+        private const val KEY_SERVICE_AREA = "service_area"
     }
 }

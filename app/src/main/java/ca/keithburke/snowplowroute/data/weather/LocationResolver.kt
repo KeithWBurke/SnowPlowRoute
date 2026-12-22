@@ -3,6 +3,7 @@ package ca.keithburke.snowplowroute.data.weather
 import android.content.Context
 import android.location.Geocoder
 import ca.keithburke.snowplowroute.domain.GeoPoint
+import ca.keithburke.snowplowroute.domain.ServiceArea
 import java.util.Locale
 
 fun interface LocationResolver {
@@ -12,6 +13,12 @@ fun interface LocationResolver {
 class AndroidLocationResolver(private val context: Context) : LocationResolver {
     override fun resolve(address: String): GeoPoint? {
         parseLatLon(address)?.let { return it }
+        val geocoded = geocode(address)
+        if (geocoded != null) return geocoded
+        return ServiceArea.knownPoint(address)
+    }
+
+    private fun geocode(address: String): GeoPoint? {
         if (!Geocoder.isPresent()) return null
         return try {
             @Suppress("DEPRECATION")

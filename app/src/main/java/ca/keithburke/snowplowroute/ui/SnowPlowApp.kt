@@ -158,7 +158,7 @@ fun SnowPlowApp(app: SnowPlowRouteApp, activity: FragmentActivity) {
                                 Text(
                                     when (tab) {
                                         AppTab.Customers -> "Customers"
-                                        AppTab.DailyRoute -> "Route"
+                                        AppTab.DailyRoute -> "Daily Route"
                                         AppTab.Snowfall -> "Snowfall"
                                         AppTab.Forecast -> "Forecast"
                                     },

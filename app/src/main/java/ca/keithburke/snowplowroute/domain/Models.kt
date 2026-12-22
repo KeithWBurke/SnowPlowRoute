@@ -51,7 +51,7 @@ data class CustomerFormState(
     val notes: String = "",
 )
 
-enum class AppTab { Customers, DailyRoute, Snowfall }
+enum class AppTab { Customers, DailyRoute, Snowfall, Forecast }
 
 enum class SnowUnit { CM, INCH }
 

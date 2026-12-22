@@ -14,8 +14,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -47,6 +47,7 @@ import ca.keithburke.snowplowroute.ui.components.ConfirmDialog
 import ca.keithburke.snowplowroute.ui.components.TruckButton
 import ca.keithburke.snowplowroute.ui.components.TruckOutlinedButton
 import ca.keithburke.snowplowroute.ui.customers.CustomersScreen
+import ca.keithburke.snowplowroute.ui.forecast.ForecastScreen
 import ca.keithburke.snowplowroute.ui.route.DailyRouteScreen
 import ca.keithburke.snowplowroute.ui.snowfall.SnowfallScreen
 import ca.keithburke.snowplowroute.ui.theme.SlateBg
@@ -142,10 +143,11 @@ fun SnowPlowApp(app: SnowPlowRouteApp, activity: FragmentActivity) {
                         titleContentColor = TextPrimary,
                     ),
                 )
-                TabRow(
+                ScrollableTabRow(
                     selectedTabIndex = state.tab.ordinal,
                     containerColor = SlateCard,
                     contentColor = TextPrimary,
+                    edgePadding = 8.dp,
                 ) {
                     AppTab.entries.forEach { tab ->
                         Tab(
@@ -157,8 +159,11 @@ fun SnowPlowApp(app: SnowPlowRouteApp, activity: FragmentActivity) {
                                         AppTab.Customers -> "Customers"
                                         AppTab.DailyRoute -> "Daily Route"
                                         AppTab.Snowfall -> "Snowfall"
+                                        AppTab.Forecast -> "Forecast"
                                     },
                                     fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
                                 )
                             },
                         )
@@ -191,6 +196,7 @@ fun SnowPlowApp(app: SnowPlowRouteApp, activity: FragmentActivity) {
                 AppTab.Customers -> CustomersScreen(state, viewModel)
                 AppTab.DailyRoute -> DailyRouteScreen(state, viewModel, app.photoStorage)
                 AppTab.Snowfall -> SnowfallScreen(state, viewModel)
+                AppTab.Forecast -> ForecastScreen(state, viewModel)
             }
         }
     }

@@ -163,6 +163,8 @@ class SnowPlowViewModel(
         tab.value = next
         if (next == AppTab.Snowfall) {
             loadSnowfall()
+        }
+        if (next == AppTab.Forecast) {
             loadForecast()
         }
     }
@@ -401,7 +403,6 @@ class SnowPlowViewModel(
                 snowfallLoading.value = false
             }
         }
-        loadForecast(forceRefresh)
     }
 
     fun loadForecast(forceRefresh: Boolean = false) {

@@ -1,5 +1,6 @@
 package ca.keithburke.snowplowroute
 
+import ca.keithburke.snowplowroute.domain.AppTab
 import ca.keithburke.snowplowroute.domain.DateFormats
 import ca.keithburke.snowplowroute.domain.RollingForecast
 import ca.keithburke.snowplowroute.domain.SnowUnit
@@ -11,6 +12,14 @@ import org.junit.Test
 import java.time.LocalDateTime
 
 class RollingForecastTest {
+    @Test
+    fun forecastTabSitsBesideSnowfall() {
+        assertEquals(
+            listOf(AppTab.Customers, AppTab.DailyRoute, AppTab.Snowfall, AppTab.Forecast),
+            AppTab.entries,
+        )
+    }
+
     @Test
     fun morningSlotsStartWithThisAfternoon() {
         val slots = RollingForecast.upcomingSlots(LocalDateTime.of(2026, 12, 22, 9, 15))

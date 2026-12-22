@@ -1,8 +1,5 @@
 package ca.keithburke.snowplowroute.ui.snowfall
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,19 +10,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -37,15 +28,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ca.keithburke.snowplowroute.domain.CityForecast
 import ca.keithburke.snowplowroute.domain.DateFormats
-import ca.keithburke.snowplowroute.domain.ForecastSlot
-import ca.keithburke.snowplowroute.domain.RollingForecast
-import ca.keithburke.snowplowroute.domain.ServiceArea
 import ca.keithburke.snowplowroute.domain.SnowUnit
 import ca.keithburke.snowplowroute.domain.SnowfallComparison
 import ca.keithburke.snowplowroute.domain.SnowfallMath
@@ -54,7 +40,8 @@ import ca.keithburke.snowplowroute.ui.SnowPlowViewModel
 import ca.keithburke.snowplowroute.ui.components.AppCard
 import ca.keithburke.snowplowroute.ui.components.TruckButton
 import ca.keithburke.snowplowroute.ui.components.TruckOutlinedButton
-import ca.keithburke.snowplowroute.ui.theme.CardBorder
+import ca.keithburke.snowplowroute.ui.forecast.CityAndUnitRow
+import ca.keithburke.snowplowroute.ui.forecast.CityPickerDialog
 import ca.keithburke.snowplowroute.ui.theme.CostGreen
 import ca.keithburke.snowplowroute.ui.theme.PrimaryBlue
 import ca.keithburke.snowplowroute.ui.theme.SlateCard
@@ -72,9 +59,6 @@ fun SnowfallScreen(state: SnowPlowUiState, viewModel: SnowPlowViewModel) {
     LaunchedEffect(state.serviceArea, state.snowfallDate) {
         if (state.snowfallComparison == null && !state.snowfallLoading && state.snowfallError == null) {
             viewModel.loadSnowfall()
-        }
-        if (state.cityForecast == null && !state.forecastLoading && state.forecastError == null) {
-            viewModel.loadForecast()
         }
     }
 
@@ -103,14 +87,6 @@ fun SnowfallScreen(state: SnowPlowUiState, viewModel: SnowPlowViewModel) {
             onUnitChange = viewModel::setSnowUnit,
         )
 
-        ForecastSection(
-            forecast = state.cityForecast,
-            loading = state.forecastLoading,
-            error = state.forecastError,
-            unit = state.snowUnit,
-            onRetry = { viewModel.loadForecast(forceRefresh = true) },
-        )
-
         when {
             state.snowfallLoading -> {
                 AppCard {
@@ -136,11 +112,6 @@ fun SnowfallScreen(state: SnowPlowUiState, viewModel: SnowPlowViewModel) {
             text = SnowfallMath.ECCC_ATTRIBUTION,
             color = TextMuted,
             fontSize = 12.sp,
-        )
-        Text(
-            text = "Forecast: Open-Meteo (Environment Canada GEM for Canada)",
-            color = TextMuted,
-            fontSize = 12.sp,
             modifier = Modifier.padding(bottom = 24.dp),
         )
     }
@@ -164,28 +135,17 @@ fun SnowfallScreen(state: SnowPlowUiState, viewModel: SnowPlowViewModel) {
     }
 
     if (showCityPicker) {
-        AlertDialog(
-            onDismissRequest = {
+        CityPickerDialog(
+            selectedCity = state.serviceArea,
+            draft = state.serviceAreaDraft,
+            onDraftChange = viewModel::updateServiceAreaDraft,
+            onSelect = { city ->
+                viewModel.selectServiceArea(city)
+                showCityPicker = false
+            },
+            onDismiss = {
                 showCityPicker = false
                 viewModel.updateServiceAreaDraft(state.serviceArea)
-            },
-            title = { Text("Choose city") },
-            text = {
-                CityPicker(
-                    selectedCity = state.serviceArea,
-                    draft = state.serviceAreaDraft,
-                    onDraftChange = viewModel::updateServiceAreaDraft,
-                    onSelect = { city ->
-                        viewModel.selectServiceArea(city)
-                        showCityPicker = false
-                    },
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    showCityPicker = false
-                    viewModel.updateServiceAreaDraft(state.serviceArea)
-                }) { Text("Close") }
             },
         )
     }
@@ -224,196 +184,6 @@ private fun SnowfallDateRow(
             )
         }
     }
-}
-
-@Composable
-private fun CityAndUnitRow(
-    city: String,
-    unit: SnowUnit,
-    onCityClick: () -> Unit,
-    onUnitChange: (SnowUnit) -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = "$city ▾",
-            color = TextMuted,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier
-                .clickable(onClick = onCityClick)
-                .padding(vertical = 6.dp, horizontal = 2.dp),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            UnitChip("cm", unit == SnowUnit.CM) { onUnitChange(SnowUnit.CM) }
-            UnitChip("in", unit == SnowUnit.INCH) { onUnitChange(SnowUnit.INCH) }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun CityPicker(
-    selectedCity: String,
-    draft: String,
-    onDraftChange: (String) -> Unit,
-    onSelect: (String) -> Unit,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    val query = if (expanded) draft else selectedCity
-    val typingCustom = expanded && draft.trim() != selectedCity
-    val matches = if (typingCustom) ServiceArea.filterCities(draft) else ServiceArea.POPULAR_CITIES
-    val typedCity = draft.trim()
-    val showCustom = typingCustom && typedCity.isNotBlank() && ServiceArea.matchPopularCity(typedCity) == null
-
-    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = {
-                onDraftChange(it)
-                expanded = true
-            },
-            label = { Text("City") },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
-            singleLine = true,
-            modifier = Modifier
-                .menuAnchor()
-                .fillMaxWidth(),
-        )
-        ExposedDropdownMenu(expanded = expanded, onDismissRequest = {
-            expanded = false
-            onDraftChange(selectedCity)
-        }) {
-            matches.forEach { city ->
-                DropdownMenuItem(
-                    text = { Text(city.label) },
-                    onClick = {
-                        onSelect(city.label)
-                        expanded = false
-                    },
-                )
-            }
-            if (showCustom) {
-                DropdownMenuItem(
-                    text = { Text("Use “$typedCity”") },
-                    onClick = {
-                        onSelect(typedCity)
-                        expanded = false
-                    },
-                )
-            } else if (matches.isEmpty()) {
-                DropdownMenuItem(
-                    text = { Text(ServiceArea.OTHER_CITY_LABEL) },
-                    onClick = { expanded = true },
-                    enabled = false,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ForecastSection(
-    forecast: CityForecast?,
-    loading: Boolean,
-    error: String?,
-    unit: SnowUnit,
-    onRetry: () -> Unit,
-) {
-    when {
-        loading && forecast == null -> {
-            AppCard {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    CircularProgressIndicator(color = PrimaryBlue, modifier = Modifier.size(28.dp))
-                    Text("Loading current temperature and forecast…", color = TextPrimary)
-                }
-            }
-        }
-        error != null && forecast == null -> {
-            AppCard(borderColor = WarningAmber) {
-                Text(error, color = WarningAmber, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(8.dp))
-                TruckButton("Retry forecast", onRetry, modifier = Modifier.fillMaxWidth())
-            }
-        }
-        forecast != null -> {
-            AppCard(borderColor = PrimaryBlue) {
-                Text("Current Temperature", color = TextMuted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Text(
-                    text = "${forecast.current.icon}  ${RollingForecast.formatTemperature(forecast.current.temperatureC, unit)}",
-                    color = TextPrimary,
-                    fontSize = 32.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(forecast.current.condition, color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                forecast.current.feelsLikeC?.let {
-                    Text(
-                        "Feels like ${RollingForecast.formatTemperature(it, unit)}",
-                        color = TextMuted,
-                        fontSize = 13.sp,
-                    )
-                }
-            }
-            AppCard {
-                Text("Upcoming forecast", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                Spacer(Modifier.height(8.dp))
-                forecast.slots.forEach { slot ->
-                    ForecastSlotRow(slot, unit)
-                    Spacer(Modifier.height(8.dp))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ForecastSlotRow(slot: ForecastSlot, unit: SnowUnit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(SlateCard, RoundedCornerShape(12.dp))
-            .border(1.dp, CardBorder, RoundedCornerShape(12.dp))
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Text(slot.icon, fontSize = 22.sp)
-        Column(modifier = Modifier.weight(1f)) {
-            Text(slot.label, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-            Text(slot.condition, color = TextMuted, fontSize = 13.sp)
-            val extras = buildList {
-                if (slot.snowfallCm > 0.0) add("Snow ${SnowfallMath.formatAmount(slot.snowfallCm, unit)}")
-                if (slot.precipProbability > 0) add("${slot.precipProbability}% precip")
-            }
-            if (extras.isNotEmpty()) {
-                Text(extras.joinToString(" · "), color = WarningAmber, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            }
-        }
-        Text(
-            RollingForecast.formatTemperature(slot.temperatureC, unit),
-            color = CostGreen,
-            fontWeight = FontWeight.Bold,
-            fontSize = 18.sp,
-        )
-    }
-}
-
-@Composable
-private fun UnitChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        label = { Text(label, fontWeight = FontWeight.Bold) },
-        colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = PrimaryBlue,
-            selectedLabelColor = Color.White,
-            containerColor = SlateCard,
-            labelColor = TextPrimary,
-        ),
-    )
 }
 
 @Composable

@@ -25,8 +25,12 @@ Native Android app for Keith Burke’s snow plow business. It converts the origi
 - Compact one-line date picker at the top of the tab (`◀` / `Mon, Dec 22, 2026 ▾` / `▶`, plus **Today** when viewing a past date)
 - Compact city dropdown (`Trenton, ON ▾`) and `cm | in` toggle on one row under the date picker
 - Selected city is saved in preferences and resolved to the nearest active ECCC climate station (for example `TRENTON A`)
-- Current temperature plus a 6-slot Morning/Afternoon/Evening forecast for the saved city
 - Three-way comparison: this year, last year same date, historical average for that calendar date
+
+### Forecast
+- Dedicated Forecast tab with the saved city dropdown and `°C | °F` toggle
+- Current temperature and conditions for the saved city
+- 6-slot rolling Morning / Afternoon / Evening forecast
 - Room cache keyed by station and date
 - Observed station totals: [MSC GeoMet](https://api.weather.gc.ca) (`climate-stations`, `climate-daily`)
 - Last-year daily totals and city forecast: Open-Meteo (Environment Canada GEM for Canada)

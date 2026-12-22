@@ -2,13 +2,13 @@ package ca.keithburke.snowplowroute
 
 import android.os.Bundle
 import android.view.WindowManager
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.fragment.app.FragmentActivity
 import ca.keithburke.snowplowroute.ui.SnowPlowApp
 import ca.keithburke.snowplowroute.ui.theme.SnowPlowTheme
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -16,7 +16,7 @@ class MainActivity : ComponentActivity() {
         val app = application as SnowPlowRouteApp
         setContent {
             SnowPlowTheme {
-                SnowPlowApp(app)
+                SnowPlowApp(app, this)
             }
         }
     }

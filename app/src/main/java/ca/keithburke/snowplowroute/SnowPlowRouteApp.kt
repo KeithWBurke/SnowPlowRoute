@@ -2,6 +2,7 @@ package ca.keithburke.snowplowroute
 
 import android.app.Application
 import ca.keithburke.snowplowroute.data.SnowPlowRepository
+import ca.keithburke.snowplowroute.data.auth.BiometricAuthManager
 import ca.keithburke.snowplowroute.data.cloud.SupabaseAuthClient
 import ca.keithburke.snowplowroute.data.cloud.SupabaseHttp
 import ca.keithburke.snowplowroute.data.cloud.SupabaseSessionStore
@@ -27,6 +28,8 @@ class SnowPlowRouteApp : Application() {
         private set
     lateinit var syncRepository: SupabaseSyncRepository
         private set
+    lateinit var biometricAuth: BiometricAuthManager
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -39,12 +42,14 @@ class SnowPlowRouteApp : Application() {
             locationResolver = AndroidLocationResolver(this),
         )
         sessionStore = SupabaseSessionStore(this)
+        biometricAuth = BiometricAuthManager(this)
         val http = SupabaseHttp()
         syncRepository = SupabaseSyncRepository(
             database = database,
             weatherSettings = weatherSettings,
             auth = SupabaseAuthClient(http, sessionStore),
             sessionStore = sessionStore,
+            biometricAuth = biometricAuth,
             http = http,
         )
     }

@@ -21,8 +21,13 @@ enum class CloudSyncStatus {
 data class CloudSyncState(
     val status: CloudSyncStatus = CloudSyncStatus.SignedOut,
     val email: String? = null,
+    val lastEmail: String = "",
     val lastSyncedAtEpochMs: Long? = null,
     val errorMessage: String? = null,
+    val biometricAvailable: Boolean = false,
+    val biometricSignInEnabled: Boolean = false,
+    val appLockEnabled: Boolean = false,
+    val canBiometricSignIn: Boolean = false,
 )
 
 data class RemoteCustomer(

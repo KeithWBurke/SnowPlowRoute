@@ -36,15 +36,25 @@ class SupabaseAuthClient(
         sessionStore.clear()
     }
 
+    fun restoreBiometricSession(): CloudSession {
+        val restored = sessionStore.restoreFromBiometricVault()
+            ?: throw IllegalStateException("No biometric sign-in session is saved.")
+        return refreshIfNeeded(restored)
+    }
+
     fun validSession(): CloudSession {
         val current = sessionStore.session() ?: throw IllegalStateException("Sign in to sync.")
-        if (!current.isExpired()) return current
+        return refreshIfNeeded(current)
+    }
+
+    fun refreshIfNeeded(session: CloudSession = sessionStore.session() ?: throw IllegalStateException("Sign in to sync.")): CloudSession {
+        if (!session.isExpired()) return session
         val raw = http.request(
             method = "POST",
             path = "/auth/v1/token?grant_type=refresh_token",
-            body = SupabasePayloads.refreshBody(current.refreshToken),
+            body = SupabasePayloads.refreshBody(session.refreshToken),
         )
-        val refreshed = SupabasePayloads.parseSession(raw, current.email)
+        val refreshed = SupabasePayloads.parseSession(raw, session.email)
         sessionStore.save(refreshed)
         return refreshed
     }

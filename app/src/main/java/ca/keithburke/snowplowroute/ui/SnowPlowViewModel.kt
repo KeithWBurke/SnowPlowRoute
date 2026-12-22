@@ -131,7 +131,14 @@ class SnowPlowViewModel(
                 .collect { (date, unit, _) -> refreshBadge(date, unit) }
         }
         viewModelScope.launch {
-            syncRepository.syncIfSignedIn()
+            syncRepository.restorePersistedSession()
+            refreshPrefsFromStore()
+        }
+    }
+
+    fun onAppResume() {
+        viewModelScope.launch {
+            syncRepository.restorePersistedSession()
             refreshPrefsFromStore()
         }
     }
@@ -430,6 +437,26 @@ class SnowPlowViewModel(
     fun signOutCloud() {
         syncRepository.signOut()
         snackbar.value = "Signed out. Local data stays on this device."
+    }
+
+    fun signInCloudWithBiometrics() {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { syncRepository.signInWithBiometrics() }
+                refreshPrefsFromStore()
+                snackbar.value = "Signed in with biometrics."
+            } catch (error: Exception) {
+                snackbar.value = error.message ?: "Biometric sign-in failed."
+            }
+        }
+    }
+
+    fun setBiometricSignInEnabled(enabled: Boolean) {
+        syncRepository.setBiometricSignInEnabled(enabled)
+    }
+
+    fun setAppLockEnabled(enabled: Boolean) {
+        syncRepository.setAppLockEnabled(enabled)
     }
 
     private fun requestCloudSync() {

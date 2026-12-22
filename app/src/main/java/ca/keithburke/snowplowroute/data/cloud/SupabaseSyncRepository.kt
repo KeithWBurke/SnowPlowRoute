@@ -1,5 +1,7 @@
 package ca.keithburke.snowplowroute.data.cloud
 
+import ca.keithburke.snowplowroute.data.auth.AuthPolicy
+import ca.keithburke.snowplowroute.data.auth.BiometricAuthManager
 import ca.keithburke.snowplowroute.data.db.AppDatabase
 import ca.keithburke.snowplowroute.data.weather.WeatherSettingsStore
 import ca.keithburke.snowplowroute.domain.ServiceArea
@@ -14,6 +16,7 @@ class SupabaseSyncRepository(
     private val weatherSettings: WeatherSettingsStore,
     private val auth: SupabaseAuthClient,
     private val sessionStore: SupabaseSessionStore,
+    private val biometricAuth: BiometricAuthManager,
     private val http: SupabaseHttp = SupabaseHttp(),
 ) {
     private val mutex = Mutex()
@@ -26,15 +29,13 @@ class SupabaseSyncRepository(
 
     suspend fun signIn(email: String, password: String) {
         mutex.withLock {
-            state.value = state.value.copy(status = CloudSyncStatus.Syncing, errorMessage = null)
+            state.value = snapshot(CloudSyncStatus.Syncing)
             try {
                 auth.signIn(email, password)
                 syncLocked()
             } catch (error: Exception) {
-                state.value = CloudSyncState(
+                state.value = snapshot(
                     status = CloudSyncStatus.Error,
-                    email = auth.currentSession()?.email,
-                    lastSyncedAtEpochMs = sessionStore.lastSyncedAt(),
                     errorMessage = error.message ?: "Could not sign in.",
                 )
                 throw error
@@ -44,15 +45,13 @@ class SupabaseSyncRepository(
 
     suspend fun signUp(email: String, password: String) {
         mutex.withLock {
-            state.value = state.value.copy(status = CloudSyncStatus.Syncing, errorMessage = null)
+            state.value = snapshot(CloudSyncStatus.Syncing)
             try {
                 auth.signUp(email, password)
                 syncLocked()
             } catch (error: Exception) {
-                state.value = CloudSyncState(
+                state.value = snapshot(
                     status = if (auth.currentSession() == null) CloudSyncStatus.SignedOut else CloudSyncStatus.Error,
-                    email = auth.currentSession()?.email,
-                    lastSyncedAtEpochMs = sessionStore.lastSyncedAt(),
                     errorMessage = error.message ?: "Could not create account.",
                 )
                 throw error
@@ -62,7 +61,49 @@ class SupabaseSyncRepository(
 
     fun signOut() {
         auth.signOut()
-        state.value = CloudSyncState(status = CloudSyncStatus.SignedOut)
+        state.value = snapshot(CloudSyncStatus.SignedOut)
+    }
+
+    suspend fun signInWithBiometrics() {
+        mutex.withLock {
+            state.value = snapshot(CloudSyncStatus.Syncing)
+            try {
+                auth.restoreBiometricSession()
+                syncLocked()
+            } catch (error: Exception) {
+                state.value = snapshot(
+                    status = CloudSyncStatus.Error,
+                    errorMessage = error.message ?: "Biometric sign-in failed.",
+                )
+                throw error
+            }
+        }
+    }
+
+    fun setBiometricSignInEnabled(enabled: Boolean) {
+        sessionStore.setBiometricSignInEnabled(enabled)
+        state.value = snapshot(state.value.status)
+    }
+
+    fun setAppLockEnabled(enabled: Boolean) {
+        sessionStore.setAppLockEnabled(enabled)
+        state.value = snapshot(state.value.status)
+    }
+
+    suspend fun restorePersistedSession() {
+        if (auth.currentSession() == null) {
+            state.value = snapshot(CloudSyncStatus.SignedOut)
+            return
+        }
+        runCatching {
+            auth.validSession()
+            syncNow()
+        }.onFailure {
+            state.value = snapshot(
+                status = CloudSyncStatus.Error,
+                errorMessage = it.message ?: "Could not restore the saved session.",
+            )
+        }
     }
 
     suspend fun syncNow() {
@@ -76,27 +117,17 @@ class SupabaseSyncRepository(
 
     private suspend fun syncLocked() {
         val session = auth.validSession()
-        state.value = CloudSyncState(
-            status = CloudSyncStatus.Syncing,
-            email = session.email,
-            lastSyncedAtEpochMs = sessionStore.lastSyncedAt(),
-        )
+        state.value = snapshot(CloudSyncStatus.Syncing)
         try {
             pushLocal(session)
             applyPendingDeletes(session)
             pullRemote(session)
             val now = System.currentTimeMillis()
             sessionStore.saveLastSyncedAt(now)
-            state.value = CloudSyncState(
-                status = CloudSyncStatus.Synced,
-                email = session.email,
-                lastSyncedAtEpochMs = now,
-            )
+            state.value = snapshot(CloudSyncStatus.Synced)
         } catch (error: Exception) {
-            state.value = CloudSyncState(
+            state.value = snapshot(
                 status = CloudSyncStatus.Error,
-                email = session.email,
-                lastSyncedAtEpochMs = sessionStore.lastSyncedAt(),
                 errorMessage = error.message ?: "Sync failed.",
             )
             throw error
@@ -259,14 +290,35 @@ class SupabaseSyncRepository(
 
     private fun initialState(): CloudSyncState {
         val session = auth.currentSession()
-        return if (session == null) {
-            CloudSyncState(status = CloudSyncStatus.SignedOut)
-        } else {
-            CloudSyncState(
-                status = CloudSyncStatus.Synced,
-                email = session.email,
-                lastSyncedAtEpochMs = sessionStore.lastSyncedAt(),
-            )
-        }
+        return snapshot(if (session == null) CloudSyncStatus.SignedOut else CloudSyncStatus.Synced)
+    }
+
+    private fun snapshot(
+        status: CloudSyncStatus,
+        errorMessage: String? = null,
+    ): CloudSyncState {
+        val session = auth.currentSession()
+        val signedIn = AuthPolicy.isSignedIn(session)
+        val biometricsAvailable = biometricAuth.canAuthenticate()
+        return CloudSyncState(
+            status = if (!signedIn && status != CloudSyncStatus.Syncing && status != CloudSyncStatus.Error) {
+                CloudSyncStatus.SignedOut
+            } else {
+                status
+            },
+            email = session?.email,
+            lastEmail = AuthPolicy.rememberedEmail(sessionStore.lastEmail(), session?.email),
+            lastSyncedAtEpochMs = sessionStore.lastSyncedAt(),
+            errorMessage = errorMessage,
+            biometricAvailable = AuthPolicy.canOfferBiometricControls(biometricsAvailable),
+            biometricSignInEnabled = sessionStore.biometricSignInEnabled(),
+            appLockEnabled = sessionStore.appLockEnabled(),
+            canBiometricSignIn = AuthPolicy.canBiometricSignIn(
+                biometricsAvailable = biometricsAvailable,
+                biometricSignInEnabled = sessionStore.biometricSignInEnabled(),
+                hasBiometricVault = sessionStore.biometricVault() != null,
+                signedIn = signedIn,
+            ),
+        )
     }
 }

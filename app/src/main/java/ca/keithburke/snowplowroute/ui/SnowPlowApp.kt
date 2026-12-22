@@ -4,7 +4,9 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,13 +23,19 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -35,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ca.keithburke.snowplowroute.SnowPlowRouteApp
+import ca.keithburke.snowplowroute.data.auth.AuthPolicy
 import ca.keithburke.snowplowroute.domain.AppTab
 import ca.keithburke.snowplowroute.ui.cloud.CloudSyncDialog
 import ca.keithburke.snowplowroute.ui.cloud.cloudChipLabel
@@ -55,15 +64,60 @@ import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SnowPlowApp(app: SnowPlowRouteApp) {
+fun SnowPlowApp(app: SnowPlowRouteApp, activity: FragmentActivity) {
     val viewModel: SnowPlowViewModel = viewModel(factory = SnowPlowViewModel.factory(app))
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
     var confirmClearChecks by remember { mutableStateOf(false) }
     var confirmImport by remember { mutableStateOf<String?>(null) }
     var showCloudSync by remember { mutableStateOf(false) }
+    var appLocked by remember { mutableStateOf(false) }
+    val signedIn = !state.cloudSync.email.isNullOrBlank() && state.cloudSync.status != ca.keithburke.snowplowroute.data.cloud.CloudSyncStatus.SignedOut
+    val shouldLock = AuthPolicy.shouldLockApp(
+        lockEnabled = state.cloudSync.appLockEnabled,
+        signedIn = signedIn,
+        biometricsAvailable = state.cloudSync.biometricAvailable,
+    )
+
+    fun promptUnlock() {
+        app.biometricAuth.authenticate(
+            activity = activity,
+            title = "Unlock Snow Plow Route",
+            subtitle = "Use fingerprint, face, or screen lock",
+            onSuccess = { appLocked = false },
+            onError = { viewModel.showMessage(it) },
+        )
+    }
+
+    fun promptBiometricSignIn() {
+        app.biometricAuth.authenticate(
+            activity = activity,
+            title = "Sign in with Biometrics",
+            subtitle = "Unlock your saved Snow Plow Route account",
+            onSuccess = { viewModel.signInCloudWithBiometrics() },
+            onError = { viewModel.showMessage(it) },
+        )
+    }
+
+    DisposableEffect(lifecycleOwner, shouldLock) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    if (shouldLock) appLocked = true
+                }
+                Lifecycle.Event.ON_START -> {
+                    viewModel.onAppResume()
+                    if (shouldLock && appLocked) promptUnlock()
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
@@ -219,9 +273,26 @@ fun SnowPlowApp(app: SnowPlowRouteApp) {
             onDismiss = { showCloudSync = false },
             onSignIn = viewModel::signInCloud,
             onSignUp = viewModel::signUpCloud,
+            onBiometricSignIn = { promptBiometricSignIn() },
             onSyncNow = viewModel::syncCloudNow,
             onSignOut = viewModel::signOutCloud,
+            onBiometricSignInEnabled = viewModel::setBiometricSignInEnabled,
+            onAppLockEnabled = viewModel::setAppLockEnabled,
         )
+    }
+
+    if (shouldLock && appLocked) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(SlateBg),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Snow Plow Route is locked", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                TruckButton(text = "Unlock", onClick = { promptUnlock() })
+            }
+        }
     }
 
     confirmImport?.let { raw ->

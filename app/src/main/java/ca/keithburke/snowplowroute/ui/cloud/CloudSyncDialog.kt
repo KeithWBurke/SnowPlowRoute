@@ -6,12 +6,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -44,10 +45,13 @@ fun CloudSyncDialog(
     onDismiss: () -> Unit,
     onSignIn: (String, String) -> Unit,
     onSignUp: (String, String) -> Unit,
+    onBiometricSignIn: () -> Unit,
     onSyncNow: () -> Unit,
     onSignOut: () -> Unit,
+    onBiometricSignInEnabled: (Boolean) -> Unit,
+    onAppLockEnabled: (Boolean) -> Unit,
 ) {
-    var email by remember { mutableStateOf("") }
+    var email by remember(state.lastEmail) { mutableStateOf(state.lastEmail) }
     var password by remember { mutableStateOf("") }
     val signedIn = state.status != CloudSyncStatus.SignedOut && !state.email.isNullOrBlank()
 
@@ -72,7 +76,24 @@ fun CloudSyncDialog(
                         color = TextMuted,
                         fontSize = 13.sp,
                     )
+                    Text(
+                        "You stay signed in after closing the app.",
+                        color = TextMuted,
+                        fontSize = 13.sp,
+                    )
                     state.errorMessage?.let { Text(it, color = WarningAmber, fontSize = 13.sp) }
+                    if (state.biometricAvailable) {
+                        ToggleRow(
+                            label = "Biometric Sign-In",
+                            checked = state.biometricSignInEnabled,
+                            onCheckedChange = onBiometricSignInEnabled,
+                        )
+                        ToggleRow(
+                            label = "Lock App with Biometrics",
+                            checked = state.appLockEnabled,
+                            onCheckedChange = onAppLockEnabled,
+                        )
+                    }
                     Spacer(Modifier.height(4.dp))
                     TruckButton(
                         text = if (state.status == CloudSyncStatus.Syncing) "Syncing…" else "Sync Now",
@@ -87,10 +108,18 @@ fun CloudSyncDialog(
                     )
                 } else {
                     Text(
-                        "The app keeps working offline. Sign in to back up customers, routes, reports, and city/unit preferences.",
+                        "The app keeps working offline. Sign in once and you stay signed in.",
                         color = TextMuted,
                         fontSize = 13.sp,
                     )
+                    if (state.canBiometricSignIn) {
+                        TruckButton(
+                            text = "Sign in with Biometrics",
+                            onClick = onBiometricSignIn,
+                            enabled = state.status != CloudSyncStatus.Syncing,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                     CloudField(email, { email = it }, "Email", KeyboardType.Email)
                     CloudField(password, { password = it }, "Password", KeyboardType.Password, password = true)
                     state.errorMessage?.let { Text(it, color = WarningAmber, fontSize = 13.sp) }
@@ -117,6 +146,18 @@ fun CloudSyncDialog(
             }
         },
     )
+}
+
+@Composable
+private fun ToggleRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = TextPrimary, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
 }
 
 @Composable

@@ -1,8 +1,6 @@
 package ca.keithburke.snowplowroute.ui.route
 
 import android.Manifest
-import android.content.ClipData
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.core.content.ContextCompat
@@ -54,6 +52,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import ca.keithburke.snowplowroute.data.photo.MmsPhotoShare
+import ca.keithburke.snowplowroute.data.photo.PhotoSizing
 import ca.keithburke.snowplowroute.data.photo.PhotoStorage
 import ca.keithburke.snowplowroute.domain.DateFormats
 import ca.keithburke.snowplowroute.domain.DayReportGenerator
@@ -224,27 +224,16 @@ fun DailyRouteScreen(
                     onViewPhoto = { stop.stop.photoPath?.let { viewerPath = it } },
                     onTextPhoto = {
                         val path = stop.stop.photoPath ?: return@RouteStopCard
-                        val uri = photoStorage.uriForPath(path)
-                        if (uri == null) {
-                            viewModel.showMessage("Photo file is missing.")
-                            return@RouteStopCard
-                        }
-                        val intent = Intent(Intent.ACTION_SEND).apply {
-                            type = "image/jpeg"
-                            putExtra(Intent.EXTRA_STREAM, uri)
-                            putExtra("address", stop.phone)
-                            putExtra(Intent.EXTRA_PHONE_NUMBER, stop.phone)
-                            putExtra("sms_body", "Proof of service for ${stop.customerName} on ${stop.stop.date}")
-                            clipData = ClipData.newRawUri("photo", uri)
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }
                         try {
-                            val chooser = Intent.createChooser(intent, "Text photo").apply {
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            }
-                            context.startActivity(chooser)
-                        } catch (_: Exception) {
-                            viewModel.showMessage("No messaging app is available.")
+                            MmsPhotoShare.launch(
+                                context = context,
+                                photoStorage = photoStorage,
+                                photoPath = path,
+                                phoneNumber = stop.phone,
+                                messageText = "Proof of service for ${stop.customerName} on ${stop.stop.date}",
+                            )
+                        } catch (error: Exception) {
+                            viewModel.showMessage(error.message ?: "Could not attach the photo.")
                         }
                     },
                     onRemove = { pendingRemove = stop },
@@ -536,6 +525,11 @@ private fun RouteStopCard(
                     .clip(RoundedCornerShape(12.dp))
                     .clickable(onClick = onViewPhoto),
                 contentScale = ContentScale.Crop,
+            )
+            Text(
+                text = PhotoSizing.formatFileSize(File(path).length()),
+                color = TextMuted,
+                fontSize = 12.sp,
             )
             if (stop.phone.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))

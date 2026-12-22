@@ -32,8 +32,17 @@ class PhotoStorage(private val context: Context) {
 
     fun uriForPath(path: String): Uri? {
         val file = File(path)
-        if (!file.exists()) return null
+        if (!file.exists() || file.length() <= 0L) return null
         return uriForFile(file)
+    }
+
+    fun recompressForMms(file: File) {
+        if (!file.exists() || file.length() <= PhotoSizing.MAX_BYTES) return
+        val bounds = decodeBounds { file.inputStream() }
+        val sampled = decodeSampled(bounds) { file.inputStream() }
+        val orientation = readOrientation { file.inputStream() }
+        val bytes = compressJpeg(sampled, orientation)
+        file.writeBytes(bytes)
     }
 
     fun saveCompressedJpeg(source: Uri, date: String, customerId: String): String {
@@ -75,30 +84,42 @@ class PhotoStorage(private val context: Context) {
         date: String,
         customerId: String,
     ): String {
-        val rotated = rotateIfNeeded(decoded, orientation)
-        val (targetWidth, targetHeight) = PhotoSizing.scaledSize(rotated.width, rotated.height)
-        val scaled = if (targetWidth == rotated.width && targetHeight == rotated.height) {
-            rotated
-        } else {
-            Bitmap.createScaledBitmap(rotated, targetWidth, targetHeight, true)
-        }
+        val bytes = compressJpeg(decoded, orientation)
         photosDir.mkdirs()
         val dest = File(photosDir, "${date}_${customerId}_${System.currentTimeMillis()}.jpg")
-        var quality = PhotoSizing.START_JPEG_QUALITY
-        var bytes: ByteArray
-        do {
-            val buffer = ByteArrayOutputStream()
-            scaled.compress(Bitmap.CompressFormat.JPEG, quality, buffer)
-            bytes = buffer.toByteArray()
-            val next = PhotoSizing.nextJpegQuality(quality)
-            if (!PhotoSizing.shouldReduceQuality(bytes.size, quality) || next == null) break
-            quality = next
-        } while (true)
         FileOutputStream(dest).use { it.write(bytes) }
+        return dest.absolutePath
+    }
+
+    private fun compressJpeg(decoded: Bitmap, orientation: Int): ByteArray {
+        val rotated = rotateIfNeeded(decoded, orientation)
+        var edge = PhotoSizing.MAX_EDGE_PX
+        var bytes: ByteArray
+        var scaled: Bitmap
+        do {
+            val (targetWidth, targetHeight) = PhotoSizing.scaledSize(rotated.width, rotated.height, edge)
+            scaled = if (targetWidth == rotated.width && targetHeight == rotated.height) {
+                rotated
+            } else {
+                Bitmap.createScaledBitmap(rotated, targetWidth, targetHeight, true)
+            }
+            var quality = PhotoSizing.START_JPEG_QUALITY
+            do {
+                val buffer = ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.JPEG, quality, buffer)
+                bytes = buffer.toByteArray()
+                val next = PhotoSizing.nextJpegQuality(quality)
+                if (!PhotoSizing.shouldReduceQuality(bytes.size, quality) || next == null) break
+                quality = next
+            } while (true)
+            if (bytes.size <= PhotoSizing.MAX_BYTES || edge <= 640) break
+            if (scaled !== rotated) scaled.recycle()
+            edge = (edge * 0.85f).toInt().coerceAtLeast(640)
+        } while (true)
         if (scaled !== rotated) scaled.recycle()
         if (rotated !== decoded) rotated.recycle()
         decoded.recycle()
-        return dest.absolutePath
+        return bytes
     }
 
     private fun decodeBounds(open: () -> java.io.InputStream?): BitmapFactory.Options {

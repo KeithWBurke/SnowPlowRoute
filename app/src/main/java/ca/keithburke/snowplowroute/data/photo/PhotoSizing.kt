@@ -1,11 +1,11 @@
 package ca.keithburke.snowplowroute.data.photo
 
 object PhotoSizing {
-    const val MAX_EDGE_PX = 1280
-    const val START_JPEG_QUALITY = 80
-    const val MIN_JPEG_QUALITY = 50
+    const val MAX_EDGE_PX = 1024
+    const val START_JPEG_QUALITY = 78
+    const val MIN_JPEG_QUALITY = 40
     const val QUALITY_STEP = 5
-    const val MAX_BYTES = 500 * 1024
+    const val MAX_BYTES = 280 * 1024
 
     fun inSampleSize(width: Int, height: Int, maxEdge: Int = MAX_EDGE_PX): Int {
         val longest = maxOf(width, height).coerceAtLeast(1)
@@ -32,4 +32,9 @@ object PhotoSizing {
 
     fun shouldReduceQuality(byteCount: Int, quality: Int): Boolean =
         byteCount > MAX_BYTES && nextJpegQuality(quality) != null
+
+    fun formatFileSize(bytes: Long): String {
+        val kb = ((bytes + 1023) / 1024).coerceAtLeast(0)
+        return "$kb KB"
+    }
 }

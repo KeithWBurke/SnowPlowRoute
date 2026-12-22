@@ -73,6 +73,6 @@ Or copy the APK to the phone and open it, allowing installs from that source if 
 
 ## Notes
 
-- Photos are stored as compressed JPEGs in app-private `files/photos` storage. Capture resizes the longest edge to 1280 px and keeps files under 500 KB for MMS. The database keeps file paths only.
+- Photos are stored as compressed JPEGs in app-private `files/photos` storage. Capture resizes the longest edge to 1024 px and keeps files under 280 KB for Canadian MMS. The database keeps file paths only.
 - Camera capture uses `FileProvider`. The camera hardware feature is optional so the app still installs on devices without a camera.
 - Snowfall lookups need network access the first time a city/date is loaded. Cached station dates can be revisited offline.

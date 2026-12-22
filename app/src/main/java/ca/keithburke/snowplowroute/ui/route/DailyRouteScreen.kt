@@ -7,6 +7,7 @@ import androidx.core.content.ContextCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,19 +18,24 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -47,13 +53,14 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import ca.keithburke.snowplowroute.data.photo.MmsPhotoShare
-import ca.keithburke.snowplowroute.data.photo.PhotoSizing
 import ca.keithburke.snowplowroute.data.photo.PhotoStorage
 import ca.keithburke.snowplowroute.domain.DateFormats
 import ca.keithburke.snowplowroute.domain.DayReportGenerator
@@ -67,10 +74,12 @@ import ca.keithburke.snowplowroute.ui.components.TruckButton
 import ca.keithburke.snowplowroute.ui.components.TruckOutlinedButton
 import ca.keithburke.snowplowroute.ui.emailText
 import ca.keithburke.snowplowroute.ui.shareText
+import ca.keithburke.snowplowroute.ui.theme.CardBorder
 import ca.keithburke.snowplowroute.ui.theme.CostGreen
 import ca.keithburke.snowplowroute.ui.theme.DangerRed
 import ca.keithburke.snowplowroute.ui.theme.PrimaryBlue
 import ca.keithburke.snowplowroute.ui.theme.SlateBg
+import ca.keithburke.snowplowroute.ui.theme.SlateCard
 import ca.keithburke.snowplowroute.ui.theme.SuccessGreen
 import ca.keithburke.snowplowroute.ui.theme.TextMuted
 import ca.keithburke.snowplowroute.ui.theme.TextPrimary
@@ -209,8 +218,9 @@ fun DailyRouteScreen(
                 body = "Tap Load Customers to add properties to ${state.selectedDate}.",
             )
         } else {
-            state.routeStops.forEach { stop ->
-                RouteStopCard(
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                state.routeStops.forEach { stop ->
+                    RouteStopCard(
                     stop = stop,
                     onToggle = { viewModel.toggleCompleted(stop) },
                     onMoveUp = { viewModel.moveStop(stop, -1) },
@@ -250,7 +260,8 @@ fun DailyRouteScreen(
                         }
                     },
                     onRemove = { pendingRemove = stop },
-                )
+                    )
+                }
             }
         }
 
@@ -443,18 +454,29 @@ fun DailyRouteScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CountDropdown(label: String, value: Int, onChange: (Int) -> Unit, modifier: Modifier = Modifier) {
+private fun CompactCountChip(label: String, value: Int, price: String, onChange: (Int) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
-    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }, modifier = modifier) {
-        OutlinedTextField(
-            value = "$label: $value",
-            onValueChange = {},
-            readOnly = true,
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
+    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+        FilterChip(
+            selected = value > 0,
+            onClick = { expanded = true },
+            label = {
+                Text(
+                    text = "$label $value · $price",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+            },
             modifier = Modifier
                 .menuAnchor()
-                .fillMaxWidth()
-                .height(56.dp),
+                .heightIn(min = 36.dp),
+            colors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = PrimaryBlue,
+                selectedLabelColor = Color.White,
+                containerColor = SlateCard,
+                labelColor = TextPrimary,
+            ),
         )
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             (0..6).forEach { count ->
@@ -466,6 +488,55 @@ private fun CountDropdown(label: String, value: Int, onChange: (Int) -> Unit, mo
                     },
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun CompactIconButton(label: String, onClick: () -> Unit, contentColor: Color = TextPrimary) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = Modifier
+            .size(36.dp),
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, CardBorder),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+        colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = contentColor),
+    ) {
+        Text(text = label, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun CompactActionButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    filled: Boolean = false,
+) {
+    if (filled) {
+        androidx.compose.material3.Button(
+            onClick = onClick,
+            modifier = modifier.height(36.dp),
+            shape = RoundedCornerShape(10.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                containerColor = PrimaryBlue,
+                contentColor = Color.White,
+            ),
+        ) {
+            Text(text = text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
+    } else {
+        OutlinedButton(
+            onClick = onClick,
+            modifier = modifier.height(36.dp),
+            shape = RoundedCornerShape(10.dp),
+            border = BorderStroke(1.dp, CardBorder),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+            colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary),
+        ) {
+            Text(text = text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
     }
 }
@@ -484,71 +555,108 @@ private fun RouteStopCard(
     onSharePhoto: () -> Unit,
     onRemove: () -> Unit,
 ) {
-    AppCard(borderColor = if (stop.stop.completed) SuccessGreen else androidx.compose.ui.graphics.Color(0xFF334155)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = stop.stop.completed, onCheckedChange = { onToggle() }, modifier = Modifier.size(48.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(stop.customerName, color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                if (stop.address.isNotBlank()) Text(stop.address, color = TextMuted, fontSize = 14.sp)
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = SlateCard),
+        border = BorderStroke(1.5.dp, if (stop.stop.completed) SuccessGreen else Color(0xFF334155)),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(
+                    checked = stop.stop.completed,
+                    onCheckedChange = { onToggle() },
+                    modifier = Modifier.size(40.dp),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stop.customerName,
+                        color = TextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (stop.address.isNotBlank()) {
+                        Text(
+                            text = stop.address,
+                            color = TextMuted,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    CompactIconButton("↑", onMoveUp)
+                    CompactIconButton("↓", onMoveDown)
+                    CompactIconButton("×", onRemove, contentColor = DangerRed)
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                CompactCountChip("Plow", stop.stop.plowCount, DayReportGenerator.money(stop.plowCost), onPlow)
+                CompactCountChip("Salt", stop.stop.saltCount, DayReportGenerator.money(stop.saltCost), onSalt)
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = DayReportGenerator.money(stop.lineTotal),
+                    color = if (stop.stop.completed) CostGreen else WarningAmber,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                )
+            }
+
+            if (stop.notes.isNotBlank()) {
+                Text(
+                    text = stop.notes,
+                    color = TextMuted,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            val photoPath = stop.stop.photoPath
+            if (photoPath.isNullOrBlank()) {
+                CompactActionButton(
+                    text = "Take Photo",
+                    onClick = onAddPhoto,
+                    filled = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    AsyncImage(
+                        model = File(photoPath),
+                        contentDescription = "Stop photo thumbnail",
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onViewPhoto),
+                        contentScale = ContentScale.Crop,
+                    )
+                    CompactActionButton("Retake", onAddPhoto, modifier = Modifier.weight(1f))
+                    if (stop.phone.isNotBlank()) {
+                        CompactActionButton("Text Photo", onTextPhoto, filled = true, modifier = Modifier.weight(1.2f))
+                    }
+                    CompactActionButton("Share", onSharePhoto, modifier = Modifier.weight(1f))
+                }
             }
         }
-        if (stop.notes.isNotBlank()) {
-            Spacer(Modifier.height(6.dp))
-            Text(stop.notes, color = TextMuted, fontSize = 14.sp)
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Plow: ${DayReportGenerator.money(stop.plowCost)} × ${stop.stop.plowCount} = ${DayReportGenerator.money(stop.plowLine)}",
-            color = CostGreen,
-        )
-        Text(
-            "Salt: ${DayReportGenerator.money(stop.saltCost)} × ${stop.stop.saltCount} = ${DayReportGenerator.money(stop.saltLine)}",
-            color = CostGreen,
-        )
-        Text(
-            text = "Line Total: ${DayReportGenerator.money(stop.lineTotal)}" +
-                if (stop.stop.completed) "" else " (not completed)",
-            color = if (stop.stop.completed) CostGreen else WarningAmber,
-            fontWeight = FontWeight.Bold,
-        )
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            TruckOutlinedButton("↑", onMoveUp, modifier = Modifier.weight(1f))
-            TruckOutlinedButton("↓", onMoveDown, modifier = Modifier.weight(1f))
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            CountDropdown("Plows", stop.stop.plowCount, onPlow, Modifier.weight(1f))
-            CountDropdown("Salt", stop.stop.saltCount, onSalt, Modifier.weight(1f))
-        }
-        Spacer(Modifier.height(8.dp))
-        TruckButton("Add Photo", onAddPhoto, modifier = Modifier.fillMaxWidth())
-        stop.stop.photoPath?.let { path ->
-            Spacer(Modifier.height(8.dp))
-            AsyncImage(
-                model = File(path),
-                contentDescription = "Stop photo thumbnail",
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(160.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable(onClick = onViewPhoto),
-                contentScale = ContentScale.Crop,
-            )
-            Text(
-                text = PhotoSizing.formatFileSize(File(path).length()),
-                color = TextMuted,
-                fontSize = 12.sp,
-            )
-            if (stop.phone.isNotBlank()) {
-                Spacer(Modifier.height(8.dp))
-                TruckButton("Text Photo", onTextPhoto, modifier = Modifier.fillMaxWidth(), containerColor = PrimaryBlue)
-            }
-            Spacer(Modifier.height(8.dp))
-            TruckOutlinedButton("Share", onSharePhoto, modifier = Modifier.fillMaxWidth())
-        }
-        Spacer(Modifier.height(8.dp))
-        TruckButton("Remove", onRemove, modifier = Modifier.fillMaxWidth(), containerColor = DangerRed)
     }
 }
 

@@ -10,11 +10,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -38,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -342,37 +345,88 @@ private fun SnowCard(title: String, subtitle: String, value: String, modifier: M
 @Composable
 private fun HourlySnowChart(points: List<HourlySnowPoint>, unit: SnowUnit) {
     var selected by remember { mutableStateOf<HourlySnowPoint?>(null) }
-    val maxHourly = (points.maxOfOrNull { it.hourlyCm } ?: 0.0).coerceAtLeast(0.1)
-    Canvas(
+    val maxHourlyCm = points.maxOfOrNull { it.hourlyCm } ?: 0.0
+    val scale = remember(maxHourlyCm, unit) { SnowfallMath.hourlyChartScale(maxHourlyCm, unit) }
+    val axisWidth = 56.dp
+    val chartHeight = 220.dp
+    val gridColor = CardBorder.copy(alpha = 0.9f)
+    val dash = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f) }
+
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(220.dp)
-            .pointerInput(points) {
-                detectTapGestures { offset ->
-                    if (points.isEmpty()) return@detectTapGestures
-                    val slot = size.width / points.size
-                    val index = (offset.x / slot).toInt().coerceIn(0, points.lastIndex)
-                    selected = points[index]
-                }
-            },
+            .height(chartHeight),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        val slot = size.width / points.size.coerceAtLeast(1)
-        val chartHeight = size.height - 8f
-        points.forEachIndexed { index, point ->
-            val barHeight = ((point.hourlyCm / maxHourly) * chartHeight).toFloat()
-            val left = index * slot + slot * 0.15f
-            val width = slot * 0.7f
-            drawRect(
-                color = if (selected?.hour == point.hour) CostGreen else PrimaryBlue,
-                topLeft = Offset(left, chartHeight - barHeight),
-                size = Size(width, barHeight.coerceAtLeast(if (point.hourlyCm > 0.0) 2f else 0f)),
+        Column(
+            modifier = Modifier
+                .width(axisWidth)
+                .fillMaxHeight()
+                .padding(end = 6.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+            horizontalAlignment = Alignment.End,
+        ) {
+            scale.ticks.asReversed().forEach { tick ->
+                Text(
+                    text = SnowfallMath.formatAxisTick(tick, unit),
+                    color = TextMuted,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                )
+            }
+        }
+        Canvas(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .pointerInput(points) {
+                    detectTapGestures { offset ->
+                        if (points.isEmpty()) return@detectTapGestures
+                        val slot = size.width / points.size
+                        val index = (offset.x / slot).toInt().coerceIn(0, points.lastIndex)
+                        selected = points[index]
+                    }
+                },
+        ) {
+            val slot = size.width / points.size.coerceAtLeast(1)
+            val plotHeight = size.height
+            scale.ticks.forEach { tick ->
+                val y = plotHeight - ((tick / scale.maxDisplay) * plotHeight).toFloat()
+                drawLine(
+                    color = gridColor,
+                    start = Offset(0f, y),
+                    end = Offset(size.width, y),
+                    strokeWidth = 1.5f,
+                    pathEffect = dash,
+                )
+            }
+            drawLine(
+                color = TextMuted,
+                start = Offset(0f, 0f),
+                end = Offset(0f, plotHeight),
+                strokeWidth = 2f,
             )
+            points.forEachIndexed { index, point ->
+                val displayValue = SnowfallMath.convert(point.hourlyCm, unit)
+                val barHeight = ((displayValue / scale.maxDisplay) * plotHeight).toFloat()
+                val left = index * slot + slot * 0.18f
+                val width = slot * 0.64f
+                drawRect(
+                    color = if (selected?.hour == point.hour) CostGreen else PrimaryBlue,
+                    topLeft = Offset(left, plotHeight - barHeight),
+                    size = Size(width, barHeight.coerceAtLeast(if (point.hourlyCm > 0.0) 2f else 0f)),
+                )
+            }
         }
     }
     Spacer(Modifier.height(6.dp))
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        listOf(0, 6, 12, 18, 23).forEach { hour ->
-            Text(SnowfallMath.hourLabel(hour), color = TextMuted, fontSize = 11.sp)
+    Row(modifier = Modifier.fillMaxWidth()) {
+        Spacer(Modifier.width(axisWidth))
+        Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween) {
+            listOf(0, 6, 12, 18, 23).forEach { hour ->
+                Text(SnowfallMath.hourLabel(hour), color = TextMuted, fontSize = 11.sp)
+            }
         }
     }
     Spacer(Modifier.height(8.dp))

@@ -70,4 +70,29 @@ class SnowfallMathTest {
         assertFalse(estimate.available)
         assertEquals(SnowfallMath.HOURLY_UNAVAILABLE, estimate.note)
     }
+
+    @Test
+    fun hourlyChartScaleAlwaysShowsTicksIncludingZeroSnowDays() {
+        val zeroCm = SnowfallMath.hourlyChartScale(0.0, SnowUnit.CM)
+        assertEquals(2.0, zeroCm.maxDisplay, 0.0001)
+        assertEquals(listOf(0.0, 0.5, 1.0, 1.5, 2.0), zeroCm.ticks)
+        assertEquals("0 cm", SnowfallMath.formatAxisTick(0.0, SnowUnit.CM))
+        assertEquals("2 cm", SnowfallMath.formatAxisTick(2.0, SnowUnit.CM))
+
+        val zeroIn = SnowfallMath.hourlyChartScale(0.0, SnowUnit.INCH)
+        assertEquals(1.0, zeroIn.maxDisplay, 0.0001)
+        assertEquals(listOf(0.0, 0.25, 0.5, 0.75, 1.0), zeroIn.ticks)
+        assertEquals("0", SnowfallMath.formatAxisTick(0.0, SnowUnit.INCH))
+        assertEquals("0.5 in", SnowfallMath.formatAxisTick(0.5, SnowUnit.INCH))
+        assertEquals("1.0 in", SnowfallMath.formatAxisTick(1.0, SnowUnit.INCH))
+    }
+
+    @Test
+    fun hourlyChartScaleRoundsUpToEvenCentimetreTicks() {
+        val scale = SnowfallMath.hourlyChartScale(3.2, SnowUnit.CM)
+        assertEquals(4.0, scale.maxDisplay, 0.0001)
+        assertEquals(listOf(0.0, 1.0, 2.0, 3.0, 4.0), scale.ticks)
+        assertEquals("1 cm", SnowfallMath.formatAxisTick(1.0, SnowUnit.CM))
+        assertEquals("4 cm", SnowfallMath.formatAxisTick(4.0, SnowUnit.CM))
+    }
 }

@@ -20,6 +20,12 @@ data class HourlySnowEstimate(
     val note: String?,
 )
 
+data class HourlyChartScale(
+    val maxDisplay: Double,
+    val ticks: List<Double>,
+    val unit: SnowUnit,
+)
+
 object SnowfallMath {
     const val CM_PER_INCH = 2.54
     const val HOURS_IN_DAY = 24
@@ -48,6 +54,48 @@ object SnowfallMath {
         val pattern = if (unit == SnowUnit.CM) "%.1f" else "%.2f"
         return String.format(Locale.US, pattern, value) + " " + unitLabel(unit)
     }
+
+    fun hourlyChartScale(maxHourlyCm: Double, unit: SnowUnit, tickCount: Int = 5): HourlyChartScale {
+        val intervals = (tickCount - 1).coerceAtLeast(1)
+        val displayMax = convert(maxHourlyCm.coerceAtLeast(0.0), unit)
+        val defaultMax = if (unit == SnowUnit.CM) 2.0 else 1.0
+        val target = maxOf(displayMax, defaultMax)
+        val step = niceAxisStep(target / intervals, unit)
+        val maxDisplay = step * intervals
+        val ticks = List(intervals + 1) { index -> roundAxis(index * step) }
+        return HourlyChartScale(maxDisplay = maxDisplay, ticks = ticks, unit = unit)
+    }
+
+    fun formatAxisTick(displayValue: Double, unit: SnowUnit): String {
+        val rounded = roundAxis(displayValue)
+        return when (unit) {
+            SnowUnit.CM -> {
+                val number = if (rounded == 0.0) {
+                    "0"
+                } else if (rounded % 1.0 == 0.0) {
+                    rounded.toInt().toString()
+                } else {
+                    String.format(Locale.US, "%.1f", rounded)
+                }
+                "$number cm"
+            }
+            SnowUnit.INCH -> {
+                if (rounded == 0.0) "0" else String.format(Locale.US, "%.1f in", rounded)
+            }
+        }
+    }
+
+    private fun niceAxisStep(roughStep: Double, unit: SnowUnit): Double {
+        val candidates = if (unit == SnowUnit.CM) {
+            listOf(0.5, 1.0, 2.0, 2.5, 5.0, 10.0, 20.0, 25.0, 50.0)
+        } else {
+            listOf(0.25, 0.5, 1.0, 2.0, 2.5, 5.0, 10.0)
+        }
+        return candidates.firstOrNull { it + 1e-9 >= roughStep }
+            ?: (kotlin.math.ceil(roughStep / candidates.last()) * candidates.last())
+    }
+
+    private fun roundAxis(value: Double): Double = round(value * 100.0) / 100.0
 
     fun normalizeHourly(hourly: List<Double>?): List<Double> {
         val source = hourly.orEmpty()

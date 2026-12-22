@@ -34,8 +34,8 @@ fun ForecastScreen(state: SnowPlowUiState, viewModel: SnowPlowViewModel) {
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         CityAndUnitRow(
             city = state.serviceArea,
@@ -59,7 +59,7 @@ fun ForecastScreen(state: SnowPlowUiState, viewModel: SnowPlowViewModel) {
             text = "Forecast: Open-Meteo (Environment Canada GEM for Canada)",
             color = TextMuted,
             fontSize = 12.sp,
-            modifier = Modifier.padding(bottom = 24.dp),
+            modifier = Modifier.padding(bottom = 8.dp),
         )
     }
 

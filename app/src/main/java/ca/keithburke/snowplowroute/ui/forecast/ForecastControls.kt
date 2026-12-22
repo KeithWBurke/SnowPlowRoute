@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ca.keithburke.snowplowroute.domain.CityForecast
@@ -209,31 +210,54 @@ fun ForecastSection(
             }
         }
         forecast != null -> {
-            AppCard(borderColor = PrimaryBlue) {
-                Text("Current Temperature", color = TextMuted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Text(
-                    text = "${forecast.current.icon}  ${RollingForecast.formatTemperature(forecast.current.temperatureC, unit)}",
-                    color = TextPrimary,
-                    fontSize = 32.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(forecast.current.condition, color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                forecast.current.feelsLikeC?.let {
-                    Text(
-                        "Feels like ${RollingForecast.formatTemperature(it, unit)}",
-                        color = TextMuted,
-                        fontSize = 13.sp,
-                    )
-                }
-            }
+            CurrentTemperatureStrip(forecast, unit)
             AppCard {
                 Text("Upcoming forecast", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                 Spacer(Modifier.height(8.dp))
                 forecast.slots.forEach { slot ->
                     ForecastSlotRow(slot, unit)
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(6.dp))
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun CurrentTemperatureStrip(forecast: CityForecast, unit: SnowUnit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(SlateCard, RoundedCornerShape(12.dp))
+            .border(1.dp, PrimaryBlue, RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(forecast.current.icon, fontSize = 16.sp, maxLines = 1)
+        Text("Now", color = TextMuted, fontSize = 13.sp, maxLines = 1)
+        Text(
+            text = RollingForecast.formatTemperature(forecast.current.temperatureC, unit),
+            color = TextPrimary,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+        )
+        Text(
+            text = forecast.current.condition,
+            color = TextPrimary,
+            fontSize = 13.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        forecast.current.feelsLikeC?.let {
+            Text(
+                text = "Feels ${RollingForecast.formatTemperature(it, unit)}",
+                color = TextMuted,
+                fontSize = 13.sp,
+                maxLines = 1,
+            )
         }
     }
 }

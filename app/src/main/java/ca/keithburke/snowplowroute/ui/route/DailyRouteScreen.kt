@@ -212,7 +212,6 @@ fun DailyRouteScreen(
             state.routeStops.forEach { stop ->
                 RouteStopCard(
                     stop = stop,
-                    snowfallBadge = state.snowfallBadge,
                     onToggle = { viewModel.toggleCompleted(stop) },
                     onMoveUp = { viewModel.moveStop(stop, -1) },
                     onMoveDown = { viewModel.moveStop(stop, 1) },
@@ -251,7 +250,6 @@ fun DailyRouteScreen(
                         }
                     },
                     onRemove = { pendingRemove = stop },
-                    onSnowfall = { viewModel.openSnowfall(stop.stop.date) },
                 )
             }
         }
@@ -475,7 +473,6 @@ private fun CountDropdown(label: String, value: Int, onChange: (Int) -> Unit, mo
 @Composable
 private fun RouteStopCard(
     stop: RouteStopUi,
-    snowfallBadge: String,
     onToggle: () -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
@@ -486,7 +483,6 @@ private fun RouteStopCard(
     onTextPhoto: () -> Unit,
     onSharePhoto: () -> Unit,
     onRemove: () -> Unit,
-    onSnowfall: () -> Unit,
 ) {
     AppCard(borderColor = if (stop.stop.completed) SuccessGreen else androidx.compose.ui.graphics.Color(0xFF334155)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -515,8 +511,6 @@ private fun RouteStopCard(
             color = if (stop.stop.completed) CostGreen else WarningAmber,
             fontWeight = FontWeight.Bold,
         )
-        Spacer(Modifier.height(8.dp))
-        TruckOutlinedButton(snowfallBadge, onSnowfall, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             TruckOutlinedButton("↑", onMoveUp, modifier = Modifier.weight(1f))

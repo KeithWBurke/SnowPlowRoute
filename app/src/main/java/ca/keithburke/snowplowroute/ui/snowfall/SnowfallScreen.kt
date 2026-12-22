@@ -1,0 +1,379 @@
+package ca.keithburke.snowplowroute.ui.snowfall
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import ca.keithburke.snowplowroute.domain.DateFormats
+import ca.keithburke.snowplowroute.domain.HourlySnowPoint
+import ca.keithburke.snowplowroute.domain.SnowUnit
+import ca.keithburke.snowplowroute.domain.SnowfallComparison
+import ca.keithburke.snowplowroute.domain.SnowfallMath
+import ca.keithburke.snowplowroute.ui.SnowPlowUiState
+import ca.keithburke.snowplowroute.ui.SnowPlowViewModel
+import ca.keithburke.snowplowroute.ui.components.AppCard
+import ca.keithburke.snowplowroute.ui.components.AppTextField
+import ca.keithburke.snowplowroute.ui.components.EmptyState
+import ca.keithburke.snowplowroute.ui.components.TruckButton
+import ca.keithburke.snowplowroute.ui.components.TruckOutlinedButton
+import ca.keithburke.snowplowroute.ui.theme.CardBorder
+import ca.keithburke.snowplowroute.ui.theme.CostGreen
+import ca.keithburke.snowplowroute.ui.theme.PrimaryBlue
+import ca.keithburke.snowplowroute.ui.theme.SlateCard
+import ca.keithburke.snowplowroute.ui.theme.SuccessGreen
+import ca.keithburke.snowplowroute.ui.theme.TextMuted
+import ca.keithburke.snowplowroute.ui.theme.TextPrimary
+import ca.keithburke.snowplowroute.ui.theme.WarningAmber
+import java.time.LocalDate
+import java.time.YearMonth
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SnowfallScreen(state: SnowPlowUiState, viewModel: SnowPlowViewModel) {
+    val selectedCustomer = state.customers.firstOrNull { it.id == state.snowfallCustomerId }
+    var month by remember(state.snowfallDate) {
+        mutableStateOf(YearMonth.from(DateFormats.parse(state.snowfallDate)))
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (state.customers.isEmpty()) {
+            EmptyState(
+                title = "No properties yet",
+                body = "Add a customer with a Canadian address to look up Environment Canada snowfall.",
+            )
+            return@Column
+        }
+
+        AppCard {
+            Text("Property Snowfall", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            CustomerSelector(
+                customers = state.customers.map { it.id to it.name },
+                selectedId = state.snowfallCustomerId,
+                onSelect = {
+                    viewModel.selectSnowfallCustomer(it)
+                    viewModel.loadSnowfall()
+                },
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = selectedCustomer?.address?.ifBlank { "No saved address" } ?: "Select a property",
+                color = TextMuted,
+                fontSize = 14.sp,
+            )
+            Spacer(Modifier.height(8.dp))
+            AppTextField(
+                value = state.locationOverrideDraft,
+                onValueChange = viewModel::updateLocationOverrideDraft,
+                label = "Location override (optional)",
+            )
+            Spacer(Modifier.height(8.dp))
+            TruckOutlinedButton(
+                text = "Save Location Override",
+                onClick = viewModel::saveLocationOverride,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                UnitChip("cm", state.snowUnit == SnowUnit.CM) { viewModel.setSnowUnit(SnowUnit.CM) }
+                UnitChip("in", state.snowUnit == SnowUnit.INCH) { viewModel.setSnowUnit(SnowUnit.INCH) }
+            }
+        }
+
+        AppCard {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TruckOutlinedButton("◀", { month = month.minusMonths(1) }, modifier = Modifier.weight(0.7f))
+                Text(
+                    DateFormats.displayMonth(month),
+                    color = TextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1.6f),
+                    fontSize = 18.sp,
+                )
+                TruckOutlinedButton("▶", { month = month.plusMonths(1) }, modifier = Modifier.weight(0.7f))
+            }
+            Spacer(Modifier.height(8.dp))
+            MonthCalendar(
+                month = month,
+                selectedDate = state.snowfallDate,
+                onSelect = { viewModel.setSnowfallDate(it) },
+            )
+        }
+
+        when {
+            state.snowfallLoading -> {
+                AppCard {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        CircularProgressIndicator(color = PrimaryBlue, modifier = Modifier.size(28.dp))
+                        Text("Loading snowfall for ${state.snowfallDate}…", color = TextPrimary)
+                    }
+                }
+            }
+            state.snowfallError != null -> {
+                AppCard(borderColor = WarningAmber) {
+                    Text(state.snowfallError, color = WarningAmber, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(8.dp))
+                    TruckButton("Retry", { viewModel.loadSnowfall(forceRefresh = true) }, modifier = Modifier.fillMaxWidth())
+                }
+            }
+            state.snowfallComparison != null -> {
+                ComparisonSection(state.snowfallComparison, state.snowUnit)
+            }
+        }
+
+        Text(
+            text = SnowfallMath.ECCC_ATTRIBUTION,
+            color = TextMuted,
+            fontSize = 12.sp,
+            modifier = Modifier.padding(bottom = 24.dp),
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CustomerSelector(
+    customers: List<Pair<String, String>>,
+    selectedId: String?,
+    onSelect: (String) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val selectedName = customers.firstOrNull { it.first == selectedId }?.second ?: "Select property"
+    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+        OutlinedTextField(
+            value = selectedName,
+            onValueChange = {},
+            readOnly = true,
+            label = { Text("Customer / property") },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
+            modifier = Modifier
+                .menuAnchor()
+                .fillMaxWidth(),
+        )
+        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            customers.forEach { (id, name) ->
+                DropdownMenuItem(
+                    text = { Text(name) },
+                    onClick = {
+                        onSelect(id)
+                        expanded = false
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun UnitChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label, fontWeight = FontWeight.Bold) },
+        colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = PrimaryBlue,
+            selectedLabelColor = Color.White,
+            containerColor = SlateCard,
+            labelColor = TextPrimary,
+        ),
+    )
+}
+
+@Composable
+private fun MonthCalendar(
+    month: YearMonth,
+    selectedDate: String,
+    onSelect: (String) -> Unit,
+) {
+    val firstDay = month.atDay(1)
+    val startOffset = firstDay.dayOfWeek.value % 7
+    val days = month.lengthOfMonth()
+    val cells = startOffset + days
+    val rows = (cells + 6) / 7
+    Column {
+        Row(modifier = Modifier.fillMaxWidth()) {
+            listOf("S", "M", "T", "W", "T", "F", "S").forEach { label ->
+                Text(
+                    label,
+                    color = TextMuted,
+                    modifier = Modifier.weight(1f),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        repeat(rows) { row ->
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                repeat(7) { col ->
+                    val index = row * 7 + col
+                    val day = index - startOffset + 1
+                    if (day in 1..days) {
+                        val date = DateFormats.format(LocalDate.of(month.year, month.month, day))
+                        val selected = date == selectedDate
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .background(if (selected) PrimaryBlue else SlateCard, RoundedCornerShape(10.dp))
+                                .border(1.dp, if (selected) PrimaryBlue else CardBorder, RoundedCornerShape(10.dp))
+                                .clickable { onSelect(date) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("$day", color = TextPrimary, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+                        }
+                    } else {
+                        Spacer(Modifier.weight(1f).height(48.dp))
+                    }
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+        }
+    }
+}
+
+@Composable
+private fun ComparisonSection(comparison: SnowfallComparison, unit: SnowUnit) {
+    AppCard(borderColor = SuccessGreen) {
+        Text(comparison.stationName, color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text("Station ${comparison.climateIdentifier} · ${comparison.selectedDate}", color = TextMuted, fontSize = 13.sp)
+        if (comparison.fromCache) {
+            Text("Loaded from local cache", color = CostGreen, fontSize = 12.sp)
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        SnowCard(
+            title = "This Year",
+            subtitle = comparison.selectedDate,
+            value = SnowfallMath.formatAmount(comparison.thisYear?.dailySnowCm, unit),
+            modifier = Modifier.weight(1f),
+        )
+        SnowCard(
+            title = "Last Year",
+            subtitle = DateFormats.sameDateLastYear(comparison.selectedDate),
+            value = SnowfallMath.formatAmount(comparison.lastYear?.dailySnowCm, unit),
+            modifier = Modifier.weight(1f),
+        )
+    }
+    SnowCard(
+        title = "Historical Average",
+        subtitle = comparison.climatology?.let { "${it.sampleYears} prior years on this date" } ?: "No baseline yet",
+        value = SnowfallMath.formatAmount(comparison.climatology?.meanCm, unit),
+        modifier = Modifier.fillMaxWidth(),
+    )
+    AppCard {
+        Text("Cumulative snowfall through the day", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        Spacer(Modifier.height(8.dp))
+        if (!comparison.hourlyAvailable) {
+            Text(comparison.hourlyNote ?: SnowfallMath.HOURLY_UNAVAILABLE, color = WarningAmber)
+        } else {
+            CumulativeSnowChart(points = comparison.hourlyCumulative, unit = unit)
+        }
+    }
+}
+
+@Composable
+private fun SnowCard(title: String, subtitle: String, value: String, modifier: Modifier = Modifier) {
+    AppCard(modifier = modifier) {
+        Text(title, color = TextMuted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text(value, color = CostGreen, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text(subtitle, color = TextMuted, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun CumulativeSnowChart(points: List<HourlySnowPoint>, unit: SnowUnit) {
+    var selected by remember { mutableStateOf<HourlySnowPoint?>(null) }
+    val maxCumulative = (points.maxOfOrNull { it.cumulativeCm } ?: 0.0).coerceAtLeast(0.1)
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(220.dp)
+            .pointerInput(points) {
+                detectTapGestures { offset ->
+                    if (points.isEmpty()) return@detectTapGestures
+                    val slot = size.width / points.size
+                    val index = (offset.x / slot).toInt().coerceIn(0, points.lastIndex)
+                    selected = points[index]
+                }
+            },
+    ) {
+        val slot = size.width / points.size.coerceAtLeast(1)
+        val chartHeight = size.height - 8f
+        points.forEachIndexed { index, point ->
+            val barHeight = ((point.cumulativeCm / maxCumulative) * chartHeight).toFloat()
+            val incrementHeight = ((point.hourlyCm / maxCumulative) * chartHeight).toFloat()
+            val left = index * slot + slot * 0.15f
+            val width = slot * 0.7f
+            drawRect(
+                color = PrimaryBlue,
+                topLeft = Offset(left, chartHeight - barHeight),
+                size = Size(width, barHeight),
+            )
+            if (incrementHeight > 0f) {
+                drawRect(
+                    color = CostGreen,
+                    topLeft = Offset(left, chartHeight - barHeight),
+                    size = Size(width, incrementHeight.coerceAtMost(barHeight)),
+                )
+            }
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    val inspected = selected ?: points.lastOrNull()
+    if (inspected != null) {
+        Text(
+            text = "${SnowfallMath.hourLabel(inspected.hour)} · hourly ${SnowfallMath.formatAmount(inspected.hourlyCm, unit)} · cumulative ${SnowfallMath.formatAmount(inspected.cumulativeCm, unit)}",
+            color = TextPrimary,
+            fontSize = 14.sp,
+        )
+        Text("Tap a bar to inspect that hour. Green shows the hour’s increment.", color = TextMuted, fontSize = 12.sp)
+    }
+}

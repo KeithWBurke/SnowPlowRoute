@@ -1,0 +1,189 @@
+package ca.keithburke.snowplowroute.domain
+
+import java.util.Locale
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.round
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+data class HourlyWeatherSample(
+    val hour: Int,
+    val tempC: Double?,
+    val precipMm: Double?,
+    val weatherDescription: String? = null,
+)
+
+data class HourlySnowEstimate(
+    val hourlyCm: List<Double>,
+    val available: Boolean,
+    val note: String?,
+)
+
+object SnowfallMath {
+    const val CM_PER_INCH = 2.54
+    const val HOURS_IN_DAY = 24
+    const val SNOW_TEMP_C = 1.0
+    const val CANADA_ONLY_NOTICE = "Canadian locations only (ECCC stations)"
+    const val HOURLY_UNAVAILABLE = "Hourly breakdown unavailable for this station/date"
+    const val ECCC_ATTRIBUTION = "Weather data: Environment and Climate Change Canada (MSC GeoMet)"
+
+    fun cmToInches(cm: Double): Double = cm / CM_PER_INCH
+
+    fun inchesToCm(inches: Double): Double = inches * CM_PER_INCH
+
+    fun convert(cm: Double, unit: SnowUnit): Double = when (unit) {
+        SnowUnit.CM -> cm
+        SnowUnit.INCH -> cmToInches(cm)
+    }
+
+    fun unitLabel(unit: SnowUnit): String = when (unit) {
+        SnowUnit.CM -> "cm"
+        SnowUnit.INCH -> "in"
+    }
+
+    fun formatAmount(cm: Double?, unit: SnowUnit): String {
+        if (cm == null) return "—"
+        val value = convert(cm, unit)
+        val pattern = if (unit == SnowUnit.CM) "%.1f" else "%.2f"
+        return String.format(Locale.US, pattern, value) + " " + unitLabel(unit)
+    }
+
+    fun normalizeHourly(hourly: List<Double>?): List<Double> {
+        val source = hourly.orEmpty()
+        return List(HOURS_IN_DAY) { index ->
+            source.getOrNull(index)?.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+        }
+    }
+
+    /**
+     * Running total from midnight through each hour.
+     * Index 0 is 12:00 AM–1:00 AM; index 14 is through 2:00 PM.
+     */
+    fun cumulativeHourly(hourlyCm: List<Double>?): List<HourlySnowPoint> {
+        val hours = normalizeHourly(hourlyCm)
+        var running = 0.0
+        return hours.mapIndexed { hour, amount ->
+            running += amount
+            HourlySnowPoint(
+                hour = hour,
+                hourlyCm = amount,
+                cumulativeCm = roundCm(running),
+            )
+        }
+    }
+
+    fun climatologyAverage(dailyTotalsCm: List<Double>): Double? {
+        val usable = dailyTotalsCm.filter { it.isFinite() }
+        if (usable.isEmpty()) return null
+        return roundCm(usable.average())
+    }
+
+    /**
+     * Estimate hourly snowfall from climate-hourly precip and temperature.
+     * 1 mm liquid precip at or below 1°C is treated as 1.0 cm snow.
+     * When an official daily TOTAL_SNOW is available, hourly bars are scaled so
+     * the 24-hour cumulative total matches that daily amount.
+     */
+    fun estimateHourlySnow(
+        samples: List<HourlyWeatherSample>,
+        dailySnowCm: Double?,
+    ): HourlySnowEstimate {
+        if (samples.isEmpty()) {
+            return HourlySnowEstimate(List(HOURS_IN_DAY) { 0.0 }, false, HOURLY_UNAVAILABLE)
+        }
+        val buckets = MutableList(HOURS_IN_DAY) { 0.0 }
+        samples.forEach { sample ->
+            if (sample.hour !in 0 until HOURS_IN_DAY) return@forEach
+            val temp = sample.tempC
+            val precip = sample.precipMm
+            if (temp != null && temp <= SNOW_TEMP_C && precip != null && precip > 0.0) {
+                buckets[sample.hour] = precip
+            }
+        }
+
+        if (dailySnowCm != null && dailySnowCm <= 0.0) {
+            return HourlySnowEstimate(List(HOURS_IN_DAY) { 0.0 }, true, null)
+        }
+
+        val estimatedSum = buckets.sum()
+        if (estimatedSum > 0.0 && dailySnowCm != null && dailySnowCm > 0.0) {
+            val scale = dailySnowCm / estimatedSum
+            return HourlySnowEstimate(buckets.map { roundCm(it * scale) }, true, null)
+        }
+        if (estimatedSum > 0.0) {
+            return HourlySnowEstimate(buckets.map { roundCm(it) }, true, null)
+        }
+
+        if (dailySnowCm != null && dailySnowCm > 0.0) {
+            val snowHours = samples.filter { sample ->
+                sample.hour in 0 until HOURS_IN_DAY && isLikelySnowHour(sample)
+            }.map { it.hour }.distinct()
+            if (snowHours.isNotEmpty()) {
+                val share = dailySnowCm / snowHours.size
+                snowHours.forEach { hour -> buckets[hour] = share }
+                return HourlySnowEstimate(buckets.map { roundCm(it) }, true, null)
+            }
+        }
+
+        return HourlySnowEstimate(List(HOURS_IN_DAY) { 0.0 }, false, HOURLY_UNAVAILABLE)
+    }
+
+    fun isLikelySnowHour(sample: HourlyWeatherSample): Boolean {
+        val description = sample.weatherDescription.orEmpty().lowercase(Locale.US)
+        val mentionsSnow = description.contains("snow") || description.contains("ice pellet")
+        val coldEnough = sample.tempC != null && sample.tempC <= SNOW_TEMP_C
+        return mentionsSnow || (coldEnough && (sample.precipMm ?: 0.0) > 0.0)
+    }
+
+    fun roundCm(value: Double): Double = round(value * 1000.0) / 1000.0
+
+    fun locationKey(location: String): String =
+        location.trim().lowercase(Locale.US).replace(Regex("\\s+"), " ")
+
+    fun hourLabel(hour: Int): String {
+        val normalized = ((hour % 24) + 24) % 24
+        val suffix = if (normalized < 12) "AM" else "PM"
+        val display = when (normalized) {
+            0 -> 12
+            in 1..12 -> normalized
+            else -> normalized - 12
+        }
+        return String.format(Locale.US, "%d:00 %s", display, suffix)
+    }
+
+    fun isInCanada(latitude: Double, longitude: Double): Boolean =
+        latitude in 41.6..83.2 && longitude in -141.1..-52.5
+
+    fun haversineKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+        val earthKm = 6371.0
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLon = Math.toRadians(lon2 - lon1)
+        val a = sin(dLat / 2) * sin(dLat / 2) +
+            cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) *
+            sin(dLon / 2) * sin(dLon / 2)
+        return 2 * earthKm * atan2(sqrt(a), sqrt(1 - a))
+    }
+}
+
+object StationSelector {
+    fun nearestActive(
+        origin: GeoPoint,
+        stations: List<ClimateStation>,
+        asOfDate: String,
+        maxAgeYears: Int = 3,
+    ): ClimateStation? {
+        val cutoffYear = asOfDate.take(4).toIntOrNull()?.minus(maxAgeYears) ?: 0
+        return stations
+            .filter { station ->
+                station.country.isNullOrBlank() || station.country.equals("CAN", ignoreCase = true)
+            }
+            .filter { station ->
+                val lastYear = station.dailyLastDate?.take(4)?.toIntOrNull()
+                lastYear == null || lastYear >= cutoffYear
+            }
+            .minByOrNull { station ->
+                SnowfallMath.haversineKm(origin.latitude, origin.longitude, station.latitude, station.longitude)
+            }
+    }
+}

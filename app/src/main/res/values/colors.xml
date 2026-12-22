@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="slate_bg">#FF0F172A</color>
+    <color name="slate_card">#FF1E293B</color>
+    <color name="primary_blue">#FF2563EB</color>
+    <color name="success_green">#FF16A34A</color>
+    <color name="danger_red">#FFDC2626</color>
+    <color name="cost_green">#FF86EFAC</color>
+    <color name="ic_launcher_background">#FF0F172A</color>
+</resources>

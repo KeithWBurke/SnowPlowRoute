@@ -14,8 +14,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -34,6 +34,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -143,27 +144,29 @@ fun SnowPlowApp(app: SnowPlowRouteApp, activity: FragmentActivity) {
                         titleContentColor = TextPrimary,
                     ),
                 )
-                ScrollableTabRow(
+                TabRow(
                     selectedTabIndex = state.tab.ordinal,
                     containerColor = SlateCard,
                     contentColor = TextPrimary,
-                    edgePadding = 8.dp,
                 ) {
                     AppTab.entries.forEach { tab ->
                         Tab(
                             selected = state.tab == tab,
                             onClick = { viewModel.selectTab(tab) },
+                            modifier = Modifier.padding(horizontal = 2.dp),
                             text = {
                                 Text(
                                     when (tab) {
                                         AppTab.Customers -> "Customers"
-                                        AppTab.DailyRoute -> "Daily Route"
+                                        AppTab.DailyRoute -> "Route"
                                         AppTab.Snowfall -> "Snowfall"
                                         AppTab.Forecast -> "Forecast"
                                     },
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = 13.sp,
+                                    fontSize = 12.sp,
                                     maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Clip,
                                 )
                             },
                         )
